@@ -9,8 +9,8 @@
 
 use crate::data_dir::get_data_dir;
 use crate::scanner::{
-    is_safe_install_location, scan_installed_apps, InstalledApp, InstalledAppsResult,
-    LeftoverScanResult, LeftoverScanner, UninstallerKind,
+    is_safe_install_location, scan_installed_apps, scan_portable_apps_blocking, InstalledApp,
+    InstalledAppsResult, LeftoverScanResult, LeftoverScanner, PortableScanResult, UninstallerKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -102,6 +102,26 @@ pub async fn scan_installed_software(
     tokio::task::spawn_blocking(move || scan_installed_apps(include))
         .await
         .map_err(|error| format!("扫描已安装软件失败: {}", error))
+}
+
+/// 让用户选择一个「软件容器目录」（其下每个子目录是一个便携软件）。
+#[tauri::command]
+pub async fn pick_portable_folder(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let result = app
+        .dialog()
+        .file()
+        .set_title("选择便携软件所在文件夹")
+        .blocking_pick_folder();
+    Ok(result.map(|p| p.to_string()))
+}
+
+/// 扫描便携软件：由用户指定容器目录，发现其中未登记注册表的绿色软件。
+#[tauri::command]
+pub async fn scan_portable_apps(root: String) -> Result<PortableScanResult, String> {
+    tokio::task::spawn_blocking(move || scan_portable_apps_blocking(&root))
+        .await
+        .map_err(|error| format!("扫描便携软件失败: {}", error))?
 }
 
 /// 收集安装目录下的文件路径，用于快照对比。
@@ -587,12 +607,20 @@ const GENERIC_TOKENS: &[&str] = &[
     "appdata", "local", "roaming", "cache", "temp", "data",
 ];
 
-/// 从软件名和发布者中提取可用于路径匹配的有效片段（长度≥3，排除泛化词）。
+/// 从软件名和发布者中提取可用于路径匹配的有效片段（排除泛化词）。
+/// 英文片段要求长度≥3，避免 "ab"、"of" 这类短词误匹配无关目录；
+/// 中文片段允许长度≥2（"微信"、"QQ"、"酷狗" 等中文软件名多为两字），
+/// 否则便携软件的关联用户数据会完全匹配不到。
 fn name_tokens(app: &InstalledApp) -> Vec<String> {
     let mut tokens = Vec::new();
     for raw in [&app.name, &app.publisher] {
         for part in raw.to_ascii_lowercase().split(|c: char| !c.is_alphanumeric()) {
-            if part.len() >= 3 && !GENERIC_TOKENS.contains(&part) {
+            if part.is_empty() || GENERIC_TOKENS.contains(&part) {
+                continue;
+            }
+            let has_cjk = part.chars().any(|c| !c.is_ascii());
+            let min_len = if has_cjk { 2 } else { 3 };
+            if part.chars().count() >= min_len {
                 tokens.push(part.to_string());
             }
         }
@@ -603,9 +631,6 @@ fn name_tokens(app: &InstalledApp) -> Vec<String> {
 }
 
 fn matches_tokens(name: &str, tokens: &[String]) -> bool {
-    if name.len() < 3 {
-        return false;
-    }
     let lower = name.to_ascii_lowercase();
     tokens.iter().any(|token| lower.contains(token))
 }
@@ -682,7 +707,8 @@ fn reg_key_exists(root: &str, subpath: &str) -> bool {
 /// 该软件在注册表中的标准卸载项（按注册表键精确定位，不靠名称猜测）。
 #[cfg(target_os = "windows")]
 fn uninstall_registry_paths(app: &InstalledApp) -> Vec<String> {
-    if app.registry_key.is_empty() {
+    // 便携软件没有注册表卸载项；registry_key 是 "portable:<路径>" 标记，不能当真实键名。
+    if app.registry_key.is_empty() || app.is_portable {
         return Vec::new();
     }
     let hive = if app.registry_hive == 1 { "HKCU" } else { "HKLM" };
@@ -796,7 +822,11 @@ fn scan_force_targets_blocking(app: &InstalledApp) -> Result<ForceUninstallScan,
             targets.push(ForceUninstallTarget {
                 path: path.to_string_lossy().to_string(),
                 kind: "directory".to_string(),
-                reason: "注册表登记的安装目录".to_string(),
+                reason: if app.is_portable {
+                    "便携软件程序目录".to_string()
+                } else {
+                    "注册表登记的安装目录".to_string()
+                },
                 size: path_size(&path),
             });
         }
@@ -954,15 +984,25 @@ pub async fn force_uninstall(
     let tokens = name_tokens(&app);
     let official: HashSet<String> = uninstall_registry_paths(&app).into_iter().collect();
 
-    // 第一步：官方卸载器。没有卸载命令时仍继续清理残留，如实标注。
-    let uninstall = match run_uninstaller(app.clone(), Some(true)).await {
-        Ok(result) => result,
-        Err(message) => UninstallResult {
+    // 第一步：官方卸载器。便携软件没有卸载器，跳过并如实标注；
+    // 普通软件没有卸载命令时仍继续清理残留，同样如实标注。
+    let uninstall = if app.is_portable {
+        UninstallResult {
             started: false,
             exit_code: None,
             command: String::new(),
-            message,
-        },
+            message: "便携软件无官方卸载器，直接删除程序目录及关联数据。".to_string(),
+        }
+    } else {
+        match run_uninstaller(app.clone(), Some(true)).await {
+            Ok(result) => result,
+            Err(message) => UninstallResult {
+                started: false,
+                exit_code: None,
+                command: String::new(),
+                message,
+            },
+        }
     };
 
     let mut deleted_registry = Vec::new();

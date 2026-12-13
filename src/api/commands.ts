@@ -2213,11 +2213,21 @@ export interface InstalledApp {
   display_icon: string;
   /** 软件简介（注册表 Comments，可能为空） */
   comments: string;
+  /** 是否为便携/绿色软件（无官方卸载器，直接删除目录与关联数据） */
+  is_portable?: boolean;
 }
 
 export interface InstalledAppsResult {
   apps: InstalledApp[];
   scanned_count: number;
+}
+
+/** 便携软件扫描结果 */
+export interface PortableScanResult {
+  apps: InstalledApp[];
+  root: string;
+  scannedCount: number;
+  skippedCount: number;
 }
 
 export interface UninstallResult {
@@ -2293,6 +2303,16 @@ export interface TraceDiffResult {
 
 export function scanInstalledSoftware(includeSystem?: boolean): Promise<InstalledAppsResult> {
   return invoke<InstalledAppsResult>('scan_installed_software', { includeSystem });
+}
+
+/** 弹出文件夹选择框，挑选便携软件所在容器目录。 */
+export function pickPortableFolder(): Promise<string | null> {
+  return invoke<string | null>('pick_portable_folder');
+}
+
+/** 扫描容器目录下的便携/绿色软件。 */
+export function scanPortableApps(root: string): Promise<PortableScanResult> {
+  return invoke<PortableScanResult>('scan_portable_apps', { root });
 }
 
 export function takeInstallSnapshot(appName: string, rootPath: string): Promise<InstallSnapshot> {

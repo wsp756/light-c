@@ -57,6 +57,10 @@ pub struct InstalledApp {
     pub display_icon: String,
     /// 软件简介（注册表 Comments，可能为空）
     pub comments: String,
+    /// 是否为便携/绿色软件（由用户指定目录扫描得到，未登记在注册表卸载项）。
+    /// 便携软件没有官方卸载器，卸载时直接删除目录与关联用户数据。
+    #[serde(default)]
+    pub is_portable: bool,
 }
 
 /// 扫描结果
@@ -377,6 +381,7 @@ pub fn scan_installed_apps(include_system: bool) -> InstalledAppsResult {
                 install_source,
                 display_icon,
                 comments,
+                is_portable: false,
             });
         }
     }

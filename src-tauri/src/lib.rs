@@ -264,6 +264,8 @@ pub fn run() {
             remove_custom_menu,
             // 软件卸载
             scan_installed_software,
+            pick_portable_folder,
+            scan_portable_apps,
             take_install_snapshot,
             diff_install_snapshot,
             run_uninstaller,

@@ -32,12 +32,15 @@ import {
   InstalledAppsResult,
   listQuarantine,
   openInFolder,
+  pickPortableFolder,
+  PortableScanResult,
   QuarantineEntry,
   quarantinePaths,
   restoreQuarantineBatch,
   runUninstaller,
   scanForceUninstallTargets,
   scanInstalledSoftware,
+  scanPortableApps,
   scanResidual,
   takeInstallSnapshot,
   type ForceUninstallResult,
@@ -50,7 +53,7 @@ import { formatSize } from '../../utils/format';
 import { useAppIcon, useAppIcons } from '../../hooks/useAppIcons';
 import type { ModuleRenderProps } from './moduleProps';
 
-type Tab = 'apps' | 'quarantine';
+type Tab = 'apps' | 'portable' | 'quarantine';
 type AppFilter = 'all' | 'unpopular' | 'recent' | 'rare' | 'large' | 'win';
 /** 可排序列 */
 type SortKey = 'name' | 'source' | 'size' | 'lastUsed' | 'installDate';
@@ -156,6 +159,11 @@ export function UninstallerModule(_props: ModuleRenderProps) {
   const [forceConfirm, setForceConfirm] = useState(false);
   const [forceResult, setForceResult] = useState<ForceUninstallResult | null>(null);
 
+  /** 便携软件：用户选择的容器目录与扫描结果。 */
+  const [portableRoot, setPortableRoot] = useState('');
+  const [portableResult, setPortableResult] = useState<PortableScanResult | null>(null);
+  const [portableLoading, setPortableLoading] = useState(false);
+
   useEffect(() => {
     if (!contextMenu) return;
     const close = () => setContextMenu(null);
@@ -183,6 +191,35 @@ export function UninstallerModule(_props: ModuleRenderProps) {
       setLoading(false);
     }
   }, [includeSystem, showToast, moduleT]);
+
+  /** 扫描指定容器目录下的便携软件。 */
+  const scanPortable = useCallback(async (root: string) => {
+    setPortableRoot(root);
+    setPortableLoading(true);
+    setError(null);
+    try {
+      setPortableResult(await scanPortableApps(root));
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setError(message);
+      showToast({ type: 'error', title: moduleT('uninstaller.portableScanFailed'), description: message });
+    } finally {
+      setPortableLoading(false);
+    }
+  }, [showToast, moduleT]);
+
+  /** 选择便携软件容器目录并扫描。 */
+  const handlePickPortable = useCallback(async () => {
+    try {
+      const folder = await pickPortableFolder();
+      if (folder) {
+        await scanPortable(folder);
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      showToast({ type: 'error', title: moduleT('uninstaller.portableScanFailed'), description: message });
+    }
+  }, [scanPortable, showToast, moduleT]);
 
   // 菜单挂在 document.body 上（fixed 相对视口），clientX/clientY 可直接使用。
   // 每次位置变化都按真实宽高夹取到视口内；首帧尚未测量时保持隐藏，避免先闪现在鼠标处再跳位。
@@ -497,6 +534,10 @@ export function UninstallerModule(_props: ModuleRenderProps) {
         description: result.message,
       });
       await loadApps();
+      // 便携软件被删后目录已不存在，重新扫描容器目录使其从列表消失。
+      if (selected?.is_portable && portableRoot) {
+        await scanPortable(portableRoot);
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setError(message);
@@ -506,7 +547,7 @@ export function UninstallerModule(_props: ModuleRenderProps) {
       setSelected(null);
       setForceScan(null);
     }
-  }, [selected, forceScan, forceSelected, showToast, moduleT, loadApps]);
+  }, [selected, forceScan, forceSelected, showToast, moduleT, loadApps, portableRoot, scanPortable]);
 
   const toggleForceTarget = useCallback((path: string) => {
     setForceSelected((prev) => {
@@ -578,6 +619,13 @@ export function UninstallerModule(_props: ModuleRenderProps) {
           onClick={() => setTab('apps')}
         >
           {moduleT('uninstaller.tabApps')}
+        </button>
+        <button
+          className="rounded-md px-3 py-1.5 text-sm"
+          data-active={tab === 'portable'}
+          onClick={() => setTab('portable')}
+        >
+          {moduleT('uninstaller.tabPortable')}
         </button>
         <button
           className="rounded-md px-3 py-1.5 text-sm"
@@ -724,6 +772,109 @@ export function UninstallerModule(_props: ModuleRenderProps) {
           {result && (
             <p className="mt-3 text-xs text-[var(--text-muted)]">
               {moduleT('uninstaller.scannedCount', { count: result.scanned_count, shown: result.apps.length })}
+            </p>
+          )}
+        </div>
+      ) : tab === 'portable' ? (
+        <div className="glass-block rounded-xl border border-[var(--border-color)] bg-[var(--bg-main)] p-5">
+          <h2 className="mb-3 text-sm font-semibold text-[var(--text-primary)]">{moduleT('uninstaller.portableTitle')}</h2>
+          <p className="mb-3 text-xs text-[var(--text-muted)]">{moduleT('uninstaller.portableDesc')}</p>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <button
+              className="flex items-center gap-1.5 rounded-md border border-[var(--brand-green)] px-3 py-1.5 text-sm text-[var(--brand-green)]"
+              onClick={() => void handlePickPortable()}
+              disabled={busy || portableLoading}
+            >
+              {portableLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
+              {moduleT('uninstaller.portableChoose')}
+            </button>
+            {portableRoot && (
+              <button
+                className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm"
+                onClick={() => void scanPortable(portableRoot)}
+                disabled={busy || portableLoading}
+              >
+                {portableLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                {commonT('refresh')}
+              </button>
+            )}
+          </div>
+          {portableRoot && (
+            <p className="mb-3 truncate text-xs text-[var(--text-muted)]" title={portableRoot}>
+              {moduleT('uninstaller.portableRoot')}：{portableRoot}
+            </p>
+          )}
+          <p className="mb-3 flex items-center gap-1.5 rounded-md bg-[var(--color-warning)]/10 px-2.5 py-1.5 text-xs text-[var(--color-warning)]">
+            <Shield className="h-3.5 w-3.5 shrink-0" />
+            {moduleT('uninstaller.portableNote')}
+          </p>
+          {error && <p className="mb-3 text-sm text-[var(--color-danger)]">{error}</p>}
+
+          {portableLoading && portableResult === null ? (
+            <div className="flex items-center gap-2 py-8 text-sm text-[var(--text-muted)]">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              {moduleT('uninstaller.loading')}
+            </div>
+          ) : !portableResult ? (
+            <EmptyState
+              icon={FolderOpen}
+              title={moduleT('uninstaller.portableIdleTitle')}
+              description={moduleT('uninstaller.portableIdleDesc')}
+              compact
+            />
+          ) : portableResult.apps.length === 0 ? (
+            <EmptyState
+              icon={Search}
+              title={moduleT('uninstaller.portableEmptyTitle')}
+              description={moduleT('uninstaller.portableEmptyDesc')}
+              compact
+            />
+          ) : (
+            <div className="overflow-hidden rounded-lg border border-[var(--border-color)]">
+              <div className="max-h-[32rem] overflow-auto">
+                {portableResult.apps.map(app => (
+                  <div
+                    key={app.registry_key}
+                    className="flex items-center gap-3 border-b border-[var(--border-color)] px-3 py-2.5 text-xs last:border-0 hover:bg-[var(--bg-hover)]"
+                  >
+                    <AppIcon app={app} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium text-[var(--text-primary)]" title={app.name}>{app.name}</p>
+                      <p className="truncate text-[0.7rem] text-[var(--text-muted)]" title={app.install_location}>
+                        {app.install_location}
+                      </p>
+                    </div>
+                    <span className="rounded bg-[var(--brand-green-10)] px-1.5 py-0.5 text-[0.65rem] text-[var(--brand-green)]">
+                      {moduleT('uninstaller.portableBadge')}
+                    </span>
+                    <button
+                      className="flex items-center gap-1 rounded-md border px-2 py-1 text-[0.7rem] hover:bg-[var(--bg-hover)]"
+                      onClick={() => void openInFolder(app.install_location).catch(err => {
+                        showToast({ type: 'error', title: moduleT('uninstaller.uninstallFailed'), description: String(err) });
+                      })}
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                      {moduleT('uninstaller.portableOpen')}
+                    </button>
+                    <button
+                      className="flex items-center gap-1 rounded-md border border-[var(--color-danger)] px-2 py-1 text-[0.7rem] text-[var(--color-danger)] hover:bg-[var(--color-danger)]/10"
+                      onClick={() => void handleStartForceUninstall(app)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      {moduleT('uninstaller.uninstall')}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          {portableResult && (
+            <p className="mt-3 text-xs text-[var(--text-muted)]">
+              {moduleT('uninstaller.portableScanned', {
+                found: portableResult.apps.length,
+                scanned: portableResult.scannedCount,
+                skipped: portableResult.skippedCount,
+              })}
             </p>
           )}
         </div>

@@ -6,6 +6,8 @@ Older release notes live on the [GitHub Releases page](https://github.com/evanla
 
 ## v2.20.0
 
+- Added a "Portable apps" tab in software uninstall: choose a container folder to discover green/portable apps not registered in the registry, then directly delete the program folder and related user data (no quarantine).
+
 - Fixed "Open install folder" in software uninstall showing no directory when the registry has no InstallLocation: the real folder is now inferred from the icon path, install source, or uninstall command.
 
 - Fixed the uninstaller context menu not following the mouse: it now renders at the document root and is clamped to its measured size, avoiding offsets left by page-enter transforms. The list's "Uninstall" button now defaults to force uninstall.
