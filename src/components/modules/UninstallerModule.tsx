@@ -27,6 +27,7 @@ import {
 import {
   diffInstallSnapshot,
   emptyQuarantineBatch,
+  autoScanPortableApps,
   forceUninstall,
   InstalledApp,
   InstalledAppsResult,
@@ -163,6 +164,8 @@ export function UninstallerModule(_props: ModuleRenderProps) {
   const [portableRoot, setPortableRoot] = useState('');
   const [portableResult, setPortableResult] = useState<PortableScanResult | null>(null);
   const [portableLoading, setPortableLoading] = useState(false);
+  /** 自动扫描是否包含可移动盘（U 盘）。 */
+  const [autoIncludeRemovable, setAutoIncludeRemovable] = useState(false);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -220,6 +223,23 @@ export function UninstallerModule(_props: ModuleRenderProps) {
       showToast({ type: 'error', title: moduleT('uninstaller.portableScanFailed'), description: message });
     }
   }, [scanPortable, showToast, moduleT]);
+
+  /** 自动扫描便携软件：参考 BCU，无需选择目录。 */
+  const handleAutoScanPortable = useCallback(async () => {
+    setPortableLoading(true);
+    setError(null);
+    try {
+      const result = await autoScanPortableApps(autoIncludeRemovable);
+      setPortableRoot('');
+      setPortableResult(result);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setError(message);
+      showToast({ type: 'error', title: moduleT('uninstaller.portableScanFailed'), description: message });
+    } finally {
+      setPortableLoading(false);
+    }
+  }, [autoIncludeRemovable, showToast, moduleT]);
 
   // 菜单挂在 document.body 上（fixed 相对视口），clientX/clientY 可直接使用。
   // 每次位置变化都按真实宽高夹取到视口内；首帧尚未测量时保持隐藏，避免先闪现在鼠标处再跳位。
@@ -534,9 +554,15 @@ export function UninstallerModule(_props: ModuleRenderProps) {
         description: result.message,
       });
       await loadApps();
-      // 便携软件被删后目录已不存在，重新扫描容器目录使其从列表消失。
-      if (selected?.is_portable && portableRoot) {
-        await scanPortable(portableRoot);
+      // 便携软件被删后目录已不存在，重新扫描使其从列表消失。
+      // portableRoot 为空表示当前是自动扫描模式，需重跑自动扫描。
+      if (selected?.is_portable) {
+        if (portableRoot) {
+          await scanPortable(portableRoot);
+        } else {
+          const refreshed = await autoScanPortableApps(autoIncludeRemovable);
+          setPortableResult(refreshed);
+        }
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
@@ -547,7 +573,7 @@ export function UninstallerModule(_props: ModuleRenderProps) {
       setSelected(null);
       setForceScan(null);
     }
-  }, [selected, forceScan, forceSelected, showToast, moduleT, loadApps, portableRoot, scanPortable]);
+  }, [selected, forceScan, forceSelected, showToast, moduleT, loadApps, portableRoot, autoIncludeRemovable, scanPortable]);
 
   const toggleForceTarget = useCallback((path: string) => {
     setForceSelected((prev) => {
@@ -781,11 +807,29 @@ export function UninstallerModule(_props: ModuleRenderProps) {
           <p className="mb-3 text-xs text-[var(--text-muted)]">{moduleT('uninstaller.portableDesc')}</p>
           <div className="mb-3 flex flex-wrap items-center gap-2">
             <button
+              className="flex items-center gap-1.5 rounded-md bg-[var(--brand-green)] px-3 py-1.5 text-sm text-white"
+              onClick={() => void handleAutoScanPortable()}
+              disabled={busy || portableLoading}
+            >
+              {portableLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
+              {moduleT('uninstaller.portableAutoScan')}
+            </button>
+            <label className="flex cursor-pointer items-center gap-1.5 text-xs text-[var(--text-muted)]">
+              <input
+                type="checkbox"
+                checked={autoIncludeRemovable}
+                onChange={(event) => setAutoIncludeRemovable(event.target.checked)}
+                disabled={busy || portableLoading}
+              />
+              {moduleT('uninstaller.portableIncludeRemovable')}
+            </label>
+            <span className="mx-1 h-4 w-px bg-[var(--border-color)]" />
+            <button
               className="flex items-center gap-1.5 rounded-md border border-[var(--brand-green)] px-3 py-1.5 text-sm text-[var(--brand-green)]"
               onClick={() => void handlePickPortable()}
               disabled={busy || portableLoading}
             >
-              {portableLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />}
+              <FolderOpen className="h-4 w-4" />
               {moduleT('uninstaller.portableChoose')}
             </button>
             {portableRoot && (
@@ -794,7 +838,7 @@ export function UninstallerModule(_props: ModuleRenderProps) {
                 onClick={() => void scanPortable(portableRoot)}
                 disabled={busy || portableLoading}
               >
-                {portableLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                <RefreshCw className="h-4 w-4" />
                 {commonT('refresh')}
               </button>
             )}
@@ -874,6 +918,7 @@ export function UninstallerModule(_props: ModuleRenderProps) {
                 found: portableResult.apps.length,
                 scanned: portableResult.scannedCount,
                 skipped: portableResult.skippedCount,
+                roots: portableResult.rootsCount ?? 1,
               })}
             </p>
           )}

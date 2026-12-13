@@ -266,6 +266,7 @@ pub fn run() {
             scan_installed_software,
             pick_portable_folder,
             scan_portable_apps,
+            auto_scan_portable_apps,
             take_install_snapshot,
             diff_install_snapshot,
             run_uninstaller,

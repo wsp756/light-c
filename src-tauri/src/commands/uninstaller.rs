@@ -9,8 +9,9 @@
 
 use crate::data_dir::get_data_dir;
 use crate::scanner::{
-    is_safe_install_location, scan_installed_apps, scan_portable_apps_blocking, InstalledApp,
-    InstalledAppsResult, LeftoverScanResult, LeftoverScanner, PortableScanResult, UninstallerKind,
+    auto_scan_portable_apps_blocking, is_safe_install_location, scan_installed_apps,
+    scan_portable_apps_blocking, InstalledApp, InstalledAppsResult, LeftoverScanResult,
+    LeftoverScanner, PortableScanResult, UninstallerKind,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -122,6 +123,16 @@ pub async fn scan_portable_apps(root: String) -> Result<PortableScanResult, Stri
     tokio::task::spawn_blocking(move || scan_portable_apps_blocking(&root))
         .await
         .map_err(|error| format!("扫描便携软件失败: {}", error))?
+}
+
+/// 自动扫描便携软件：参考 BCU，自动遍历 Program Files、常见便携目录、
+/// 已登记软件推断出的自定义仓库与固定盘符，不依赖注册表登记。
+#[tauri::command]
+pub async fn auto_scan_portable_apps(include_removable: Option<bool>) -> Result<PortableScanResult, String> {
+    let include_removable = include_removable.unwrap_or(false);
+    tokio::task::spawn_blocking(move || auto_scan_portable_apps_blocking(include_removable))
+        .await
+        .map_err(|error| format!("自动扫描便携软件失败: {}", error))?
 }
 
 /// 收集安装目录下的文件路径，用于快照对比。

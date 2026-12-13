@@ -2228,6 +2228,8 @@ export interface PortableScanResult {
   root: string;
   scannedCount: number;
   skippedCount: number;
+  /** 实际扫描的候选位置数量 */
+  rootsCount?: number;
 }
 
 export interface UninstallResult {
@@ -2313,6 +2315,11 @@ export function pickPortableFolder(): Promise<string | null> {
 /** 扫描容器目录下的便携/绿色软件。 */
 export function scanPortableApps(root: string): Promise<PortableScanResult> {
   return invoke<PortableScanResult>('scan_portable_apps', { root });
+}
+
+/** 自动扫描便携软件（参考 BCU：Program Files / 常见便携目录 / 自定义仓库 / 盘符）。 */
+export function autoScanPortableApps(includeRemovable?: boolean): Promise<PortableScanResult> {
+  return invoke<PortableScanResult>('auto_scan_portable_apps', { includeRemovable });
 }
 
 export function takeInstallSnapshot(appName: string, rootPath: string): Promise<InstallSnapshot> {

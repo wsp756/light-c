@@ -6,6 +6,7 @@ Older release notes live on the [GitHub Releases page](https://github.com/evanla
 
 ## v2.20.0
 
+- Portable app scanning upgraded to automatic discovery (modeled on Bulk Crap Uninstaller's DirectoryFactory): one-click scan of Program Files, common portable folders, custom repositories inferred from registered apps, and all fixed drives — no folder selection needed. Unregistered apps are recognized by directory structure and executable signatures (binary subdirectories, exe-count ceiling, smart main-executable pick, PE version resources for names), with an option to include removable drives. Manual folder selection is kept.
 - Added a "Portable apps" tab in software uninstall: choose a container folder to discover green/portable apps not registered in the registry, then directly delete the program folder and related user data (no quarantine).
 
 - Fixed "Open install folder" in software uninstall showing no directory when the registry has no InstallLocation: the real folder is now inferred from the icon path, install source, or uninstall command.
