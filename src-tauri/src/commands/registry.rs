@@ -135,6 +135,33 @@ pub async fn delete_context_menu_entries(
     Ok(result)
 }
 
+/// 停用选中的右键菜单项（可逆：导出 .reg 后删除键，可随时启用恢复）。
+#[tauri::command]
+pub async fn disable_context_menu_entries(
+    entries: Vec<crate::scanner::ContextMenuDeleteRequest>,
+    all_entries: Vec<crate::scanner::ContextMenuEntry>,
+) -> Result<crate::scanner::ContextMenuDisableResult, String> {
+    use crate::scanner::disable_context_menu_entries as do_disable;
+    info!("开始停用 {} 个右键菜单条目", entries.len());
+    let result = tokio::task::spawn_blocking(move || do_disable(&entries, &all_entries))
+        .await
+        .map_err(|e| format!("停用任务执行失败: {}", e))?;
+    Ok(result)
+}
+
+/// 启用（恢复）选中的已停右键菜单项。
+#[tauri::command]
+pub async fn enable_context_menu_entries(
+    ids: Vec<String>,
+) -> Result<crate::scanner::ContextMenuDisableResult, String> {
+    use crate::scanner::enable_context_menu_entries as do_enable;
+    info!("开始启用 {} 个右键菜单条目", ids.len());
+    let result = tokio::task::spawn_blocking(move || do_enable(&ids))
+        .await
+        .map_err(|e| format!("启用任务执行失败: {}", e))?;
+    Ok(result)
+}
+
 /// 打开右键菜单的注册表备份目录。
 ///
 /// 误删之后唯一的恢复手段就是这里面的 `.reg` 文件 —— 用户得能找得到它，

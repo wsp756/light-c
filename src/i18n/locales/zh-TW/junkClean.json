@@ -154,5 +154,24 @@
   "emptyTitle": "沒有發現可清理的垃圾檔案",
   "emptyDesc": "常見臨時檔案、快取和日誌都很乾淨。",
   "idleTitle": "尚未掃描垃圾檔案",
-  "idleDesc": "點選開始掃描，查詢系統快取、臨時檔案和日誌等可清理內容。"
+  "idleDesc": "點選開始掃描，查詢系統快取、臨時檔案和日誌等可清理內容。",
+  "emptyFolders": {
+    "title": "空資料夾清理",
+    "desc": "掃描桌面、文件、下載、圖片、音樂、影片與暫存目錄下的空資料夾；刪除前會再次確認仍為空，不會碰到裡面已有內容。",
+    "scanBtn": "掃描空資料夾",
+    "scanning": "正在掃描…",
+    "scanFailed": "掃描空資料夾失敗",
+    "found": "發現 {{count}} 個空資料夾",
+    "selectAll": "全選",
+    "selected": "已勾選 {{count}} 項",
+    "cleanBtn": "清理選中 ({{count}})",
+    "deleting": "正在清理…",
+    "cleanDone": "空資料夾清理完成",
+    "cleanDoneDesc": "已刪除 {{deleted}} 項，跳過 {{failed}} 項。",
+    "deleteFailed": "清理失敗",
+    "failed": "{{count}} 項跳過",
+    "noneTitle": "沒有發現空資料夾",
+    "noneDesc": "掃描範圍內沒有可清理的空目錄。",
+    "idleDesc": "點擊「掃描空資料夾」尋找可以清理的空目錄。"
+  }
 }

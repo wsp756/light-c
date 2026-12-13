@@ -21,6 +21,23 @@
         "center": true,
         "decorations": false,
         "visible": false
+      },
+      {
+        "label": "tray-popup",
+        "title": "LightC 加速面板",
+        "width": 390,
+        "height": 620,
+        "minWidth": 390,
+        "minHeight": 420,
+        "maxWidth": 390,
+        "maxHeight": 760,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "center": false,
+        "visible": false
       }
     ],
     "security": {

@@ -7,7 +7,7 @@ import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import i18n from '../../i18n';
 import { useSettings } from '../../contexts';
 import { useTranslation } from 'react-i18next';
-import { RefreshCw, Trash2 } from 'lucide-react';
+import { FolderOpen, RefreshCw, Trash2 } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
 import { ModuleCard } from '../ModuleCard';
 import { ModuleDeleteProgress } from '../ModuleDeleteProgress';
@@ -19,6 +19,7 @@ import { AdminRequiredHint } from '../AdminRequiredHint';
 import { ScanSummary } from '../ScanSummary';
 import { ScanTimingPopover, type TimingGroup } from '../ScanTimingPopover';
 import { ConfirmDialog } from '../ConfirmDialog';
+import { Checkbox } from '../ui/Checkbox';
 import { EmptyState } from '../EmptyState';
 import { Switch } from '../ui/Switch';
 import { useToast } from '../Toast';
@@ -26,12 +27,16 @@ import { useModuleDashboard } from '../../contexts/DashboardContext';
 import {
   cancelDeepJunkScan,
   deleteDeepJunkFiles,
+  deleteEmptyFolders,
   enhancedDeleteFiles,
   getDeepJunkCategoryPage,
   recordCleanupAction,
   scanDeepJunkFiles,
+  scanEmptyFolders,
   scanJunkFiles,
   type CleanupLogEntryInput,
+  type EmptyFolderDeleteResult,
+  type EmptyFolderScanResult,
   type EnhancedDeleteResult,
 } from '../../api/commands';
 import { formatSize } from '../../utils/format';
@@ -187,6 +192,14 @@ export function JunkCleanModule({ isPageActive = true }: ModuleRenderProps) {
   const [deepScanEnabled, setDeepScanEnabled] = useState(loadDeepScanPreference);
   const [deepScanResult, setDeepScanResult] = useState<DeepJunkScanResult | null>(null);
   const [scanMode, setScanMode] = useState<'quick' | 'deep' | null>(null);
+
+  // 空文件夹清理：独立扫描与删除流程，和垃圾文件扫描共用模块但不共用状态，
+  // 避免"空目录没有大小"这件事污染垃圾扫描的分类/体积统计口径。
+  const [emptyScan, setEmptyScan] = useState<EmptyFolderScanResult | null>(null);
+  const [emptySelected, setEmptySelected] = useState<Set<string>>(new Set());
+  const [emptyScanning, setEmptyScanning] = useState(false);
+  const [emptyDeleting, setEmptyDeleting] = useState(false);
+  const [emptyDeleteResult, setEmptyDeleteResult] = useState<EmptyFolderDeleteResult | null>(null);
 
   // 接入 AI 助手：模块侧只写这一处。
   // 分工：模块说清"数据长什么样、哪些能被操作"，管道（id 格式、注入时机、
@@ -452,6 +465,68 @@ export function JunkCleanModule({ isPageActive = true }: ModuleRenderProps) {
       scanningRef.current = false;
     }
   }, [deepScanEnabled, updateModuleState, settings.junkDeepScanDepth]);
+
+  /** 扫描空文件夹；扫描结果默认全部勾选。 */
+  const handleEmptyScan = useCallback(async () => {
+    if (emptyScanning || emptyDeleting) return;
+    setEmptyScanning(true);
+    setEmptyDeleteResult(null);
+    try {
+      const result = await scanEmptyFolders();
+      setEmptyScan(result);
+      setEmptySelected(new Set(result.folders.map(folder => folder.path)));
+    } catch (err) {
+      console.error('空文件夹扫描失败:', err);
+      showToast({ type: 'error', title: t('emptyFolders.scanFailed'), description: String(err) });
+    } finally {
+      setEmptyScanning(false);
+    }
+  }, [emptyScanning, emptyDeleting, showToast, t]);
+
+  /** 删除勾选的空文件夹；后端逐项重新校验，成功后从列表移除。 */
+  const handleEmptyDelete = useCallback(async () => {
+    if (emptySelected.size === 0 || emptyDeleting) return;
+    setEmptyDeleting(true);
+    try {
+      const paths = Array.from(emptySelected);
+      const result = await deleteEmptyFolders(paths);
+      setEmptyDeleteResult(result);
+
+      if (result.deleted.length > 0) {
+        const deletedSet = new Set(result.deleted);
+        setEmptyScan(prev => prev ? {
+          ...prev,
+          folders: prev.folders.filter(folder => !deletedSet.has(folder.path)),
+        } : prev);
+        setEmptySelected(new Set());
+        triggerHealthRefresh();
+
+        const logEntries: CleanupLogEntryInput[] = result.deleted.map((path) => ({
+          category: '空文件夹清理',
+          path,
+          size: 0,
+          success: true,
+        }));
+        recordCleanupAction(logEntries).catch(() => {
+          // 日志写入失败不影响清理结果本身
+        });
+      }
+
+      showToast({
+        type: result.failed.length > 0 ? 'warning' : 'success',
+        title: t('emptyFolders.cleanDone'),
+        description: t('emptyFolders.cleanDoneDesc', {
+          deleted: result.deleted.length,
+          failed: result.failed.length,
+        }),
+      });
+    } catch (err) {
+      console.error('空文件夹删除失败:', err);
+      showToast({ type: 'error', title: t('emptyFolders.deleteFailed'), description: String(err) });
+    } finally {
+      setEmptyDeleting(false);
+    }
+  }, [emptySelected, emptyDeleting, showToast, t, triggerHealthRefresh]);
 
   const handleStopScan = useCallback(async () => {
     if (!scanningRef.current || scanMode !== 'deep') return;
@@ -1006,6 +1081,108 @@ export function JunkCleanModule({ isPageActive = true }: ModuleRenderProps) {
           ) : null}
         </div>
       </ModuleCard>
+
+      {/* 空文件夹清理：独立区块。空目录没有体积，单独呈现并说明扫描范围，
+          避免和上面按体积统计的垃圾文件分类混在一起产生口径误解。 */}
+      {isPageActive && (
+        <div className="glass-block rounded-xl border border-[var(--border-color)] bg-[var(--bg-main)] p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="flex items-center gap-2 text-sm font-semibold text-[var(--text-primary)]">
+                <FolderOpen className="h-4 w-4 text-[var(--brand-green)]" />
+                {t('emptyFolders.title')}
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                {t('emptyFolders.desc')}
+              </p>
+            </div>
+            <button
+              className="flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-sm transition-colors hover:bg-[var(--bg-hover)] disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => void handleEmptyScan()}
+              disabled={emptyScanning || emptyDeleting}
+            >
+              <RefreshCw className={`h-4 w-4 ${emptyScanning ? 'animate-spin' : ''}`} />
+              {emptyScanning ? t('emptyFolders.scanning') : t('emptyFolders.scanBtn')}
+            </button>
+          </div>
+
+          {emptyScan && emptyScan.folders.length > 0 ? (
+            <>
+              <p className="mb-2 text-xs text-[var(--text-muted)]">
+                {t('emptyFolders.found', { count: emptyScan.folders.length })}
+              </p>
+              <div className="mb-2 flex items-center gap-4 text-xs">
+                <label className="flex cursor-pointer select-none items-center gap-2">
+                  <Checkbox
+                    checked={emptySelected.size === emptyScan.folders.length}
+                    indeterminate={emptySelected.size > 0 && emptySelected.size < emptyScan.folders.length}
+                    disabled={emptyDeleting}
+                    onChange={(checked) => setEmptySelected(
+                      checked ? new Set(emptyScan.folders.map(folder => folder.path)) : new Set(),
+                    )}
+                  />
+                  {t('emptyFolders.selectAll')}
+                </label>
+                <span className="text-[var(--text-muted)]">
+                  {t('emptyFolders.selected', { count: emptySelected.size })}
+                </span>
+              </div>
+              <div className="max-h-64 space-y-1 overflow-auto rounded-lg border border-[var(--border-color)] p-2">
+                {emptyScan.folders.map(folder => (
+                  <label
+                    key={folder.path}
+                    className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-[var(--bg-hover)]"
+                    title={folder.path}
+                  >
+                    <Checkbox
+                      checked={emptySelected.has(folder.path)}
+                      disabled={emptyDeleting}
+                      onChange={(checked) => setEmptySelected(prev => {
+                        const next = new Set(prev);
+                        if (checked) next.add(folder.path);
+                        else next.delete(folder.path);
+                        return next;
+                      })}
+                    />
+                    <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                    <span className="min-w-0 flex-1 truncate text-xs text-[var(--text-secondary)]">
+                      {folder.name}
+                    </span>
+                    <span className="max-w-[45%] truncate text-[0.68rem] text-[var(--text-muted)]">
+                      {folder.path}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button
+                  className="flex items-center gap-2 rounded-lg border border-[var(--color-danger)] px-4 py-1.5 text-sm text-[var(--color-danger)] transition-colors hover:bg-[var(--color-danger)]/10 disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => void handleEmptyDelete()}
+                  disabled={emptySelected.size === 0 || emptyDeleting}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  {emptyDeleting ? t('emptyFolders.deleting') : t('emptyFolders.cleanBtn', { count: emptySelected.size })}
+                </button>
+                {emptyDeleteResult && emptyDeleteResult.failed.length > 0 && (
+                  <span className="text-xs text-[var(--color-warning)]">
+                    {t('emptyFolders.failed', { count: emptyDeleteResult.failed.length })}
+                  </span>
+                )}
+              </div>
+            </>
+          ) : emptyScan ? (
+            <EmptyState
+              icon={FolderOpen}
+              title={t('emptyFolders.noneTitle')}
+              description={t('emptyFolders.noneDesc')}
+              tone="success"
+              compact
+            />
+          ) : (
+            <p className="text-xs text-[var(--text-muted)]">{t('emptyFolders.idleDesc')}</p>
+          )}
+        </div>
+      )}
     </>
   );
 }

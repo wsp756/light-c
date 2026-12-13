@@ -37,5 +37,15 @@
   "footerWebsite": "サイト",
   "footerChangelog": "更新履歴",
   "footerMoreTools": "その他のツール",
-  "footerSupport": "LightC を支援"
+  "footerSupport": "LightC を支援",
+  "memory": "メモリ管理",
+  "memoryDesc": "メモリ使用量をリアルタイムで確認しシステムキャッシュを解放",
+  "popupBlocker": "ポップアップ遮断",
+  "popupBlockerDesc": "タイトルやウィンドウクラスでポップアップを遮断・閉じる",
+  "hotkey": "ホットキー検出",
+  "hotkeyDesc": "グローバルホットキーの競合を検出",
+  "customContextMenu": "カスタムコンテキストメニュー",
+  "customContextMenuDesc": "独自の右クリックメニュー項目を追加・削除",
+  "uninstaller": "アンインストール",
+  "uninstallerDesc": "インストール済みアプリをスキャンし、残骸までクリーンに削除"
 }

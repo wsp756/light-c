@@ -37,5 +37,15 @@
   "footerWebsite": "官網",
   "footerChangelog": "更新日誌",
   "footerMoreTools": "更多工具",
-  "footerSupport": "贊助 LightC"
+  "footerSupport": "贊助 LightC",
+  "memory": "記憶體管理",
+  "memoryDesc": "即時查看記憶體占用並清理系統快取",
+  "popupBlocker": "彈窗攔截",
+  "popupBlockerDesc": "依標題或類別名稱攔截並關閉廣告彈窗",
+  "hotkey": "熱鍵偵測",
+  "hotkeyDesc": "偵測全域快捷鍵組合是否被佔用",
+  "customContextMenu": "右鍵選單自訂",
+  "customContextMenuDesc": "新增或移除自訂的右鍵選單項目",
+  "uninstaller": "軟體卸載",
+  "uninstallerDesc": "掃描已安裝軟體，徹底卸載並處理殘留"
 }

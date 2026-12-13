@@ -4,8 +4,11 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { Copy, Minus, Square, X, Settings } from 'lucide-react';
+import { exit } from '@tauri-apps/plugin-process';
+import { Copy, LogOut, Minus, Square, X, Settings } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useSettings, type CloseWindowAction } from '../contexts';
+import { createPortal } from 'react-dom';
 
 interface TitleBarProps {
   onSettingsClick: () => void;
@@ -16,10 +19,17 @@ const DRAG_START_THRESHOLD = 4;
 export function TitleBar({ onSettingsClick }: TitleBarProps) {
   const { t } = useTranslation('ui');
   const { t: commonT } = useTranslation('common');
+  const { t: settingsT } = useTranslation('settings');
+  const { settings } = useSettings();
   const [isMaximized, setIsMaximized] = useState(false);
+  /** 是否显示「最小化到托盘 / 退出应用」的关闭询问面板。 */
+  const [showCloseAsk, setShowCloseAsk] = useState(false);
   const dragStartRef = useRef<{ x: number; y: number } | null>(null);
   const appWindowRef = useRef(getCurrentWindow());
   const appWindow = appWindowRef.current;
+  /** 关闭策略用 ref 读取，避免 onCloseRequested 监听器因设置变化反复重注册。 */
+  const closeActionRef = useRef<CloseWindowAction>(settings.closeWindowAction);
+  closeActionRef.current = settings.closeWindowAction;
 
   const refreshMaximizedState = useCallback(() => {
     appWindow.isMaximized().then(setIsMaximized).catch((err) => {
@@ -55,7 +65,15 @@ export function TitleBar({ onSettingsClick }: TitleBarProps) {
     };
   }, [appWindow, refreshMaximizedState]);
 
-  const handleMinimize = () => appWindow.minimize();
+  // 最小化 = 收进系统托盘：程序继续运行，托盘图标持续显示内存占用，点击即可清理。
+  // 若隐藏失败则退回普通最小化，避免用户点了没反应。
+  const handleMinimize = async () => {
+    try {
+      await appWindow.hide();
+    } catch {
+      await appWindow.minimize();
+    }
+  };
   
   const handleMaximize = async () => {
     const maximized = await appWindow.isMaximized();
@@ -68,7 +86,44 @@ export function TitleBar({ onSettingsClick }: TitleBarProps) {
     }
   };
 
-  const handleClose = () => appWindow.close();
+  /**
+   * 按设置在三种关闭行为间分派。
+   * 注意：这里不调用 appWindow.close()——否则会再次触发 onCloseRequested 形成循环；
+   * 退出走 process 插件的 exit(0)，最小化走 hide()。
+   */
+  const applyCloseAction = useCallback(async (action: CloseWindowAction) => {
+    if (action === 'minimize') {
+      await appWindow.hide();
+      return;
+    }
+    if (action === 'exit') {
+      await exit(0);
+      return;
+    }
+    setShowCloseAsk(true);
+  }, [appWindow]);
+
+  // 系统级关闭（Alt+F4 / 任务栏右键关闭）也要遵循同一策略。
+  // 拦截默认关闭，改为按设置分派；监听器只注册一次，策略从 ref 取最新值。
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    appWindow.onCloseRequested((event) => {
+      event.preventDefault();
+      void applyCloseAction(closeActionRef.current);
+    }).then((off) => {
+      if (disposed) off();
+      else unlisten = off;
+    }).catch((err) => {
+      console.error('监听窗口关闭请求失败:', err);
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [appWindow, applyCloseAction]);
+
+  const handleClose = () => void applyCloseAction(closeActionRef.current);
 
   const isWindowControl = (target: EventTarget | null) => {
     return target instanceof HTMLElement && Boolean(target.closest('[data-window-control]'));
@@ -107,6 +162,7 @@ export function TitleBar({ onSettingsClick }: TitleBarProps) {
   };
 
   return (
+    <>
     <div 
       className="h-10 glass-chrome glass-header-top bg-[var(--bg-card)] border-b border-[var(--border-color)] flex items-center justify-between shrink-0 select-none"
       onDoubleClick={handleTitleBarDoubleClick}
@@ -146,7 +202,7 @@ export function TitleBar({ onSettingsClick }: TitleBarProps) {
           data-titlebar-control
           onClick={handleMinimize}
           className="h-full px-3 flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
-          title={t('windowMinimize')}
+          title={t('windowMinimizeTrayHint')}
         >
           <Minus className="w-4 h-4" />
         </button>
@@ -175,5 +231,43 @@ export function TitleBar({ onSettingsClick }: TitleBarProps) {
         </button>
       </div>
     </div>
+
+    {/* 关闭询问面板：每次询问模式下点关闭时弹出，三选一 */}
+    {showCloseAsk && createPortal(
+      <div className="fixed inset-0 z-[10060] flex items-center justify-center">
+        <div
+          className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+          onClick={() => setShowCloseAsk(false)}
+        />
+        <div className="relative glass-dialog bg-[var(--bg-elevated)] rounded-2xl border border-[var(--border-default)] shadow-2xl w-[26em] max-w-[calc(100vw-2em)] p-6">
+          <h3 className="text-base font-semibold text-[var(--text-primary)]">{settingsT('closeAsk.title')}</h3>
+          <p className="mt-2 text-xs text-[var(--text-muted)]">{settingsT('closeAsk.desc')}</p>
+          <div className="mt-5 space-y-2">
+            <button
+              onClick={() => { setShowCloseAsk(false); void appWindow.hide(); }}
+              className="w-full flex items-center gap-3 rounded-xl border border-[var(--border-color)] px-4 py-3 text-left text-sm text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+            >
+              <Minus className="w-4 h-4 text-[var(--brand-green)]" />
+              {settingsT('windowClose.minimize')}
+            </button>
+            <button
+              onClick={() => { setShowCloseAsk(false); void exit(0); }}
+              className="w-full flex items-center gap-3 rounded-xl border border-[var(--color-danger)]/40 px-4 py-3 text-left text-sm text-[var(--color-danger)] hover:bg-[var(--color-danger)]/10 transition-colors"
+            >
+              <LogOut className="w-4 h-4" />
+              {settingsT('windowClose.exit')}
+            </button>
+          </div>
+          <button
+            onClick={() => setShowCloseAsk(false)}
+            className="mt-4 w-full py-2 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+          >
+            {commonT('cancel')}
+          </button>
+        </div>
+      </div>,
+      document.body,
+    )}
+    </>
   );
 }

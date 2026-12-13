@@ -18,9 +18,11 @@ mod runtime;
 mod scanner;
 mod system_info;
 mod system_slim;
+mod tray_monitor;
 
 // 导出命令模块
 use commands::*;
+use tray_monitor::{hide_tray_popup, sync_tray_locale};
 
 // ============================================================================
 /// 应用程序入口点
@@ -47,10 +49,12 @@ pub fn run() {
     tauri::Builder::default()
         // 单例插件必须第一个注册：第二个实例走到这里就该退出，
         // 不能先让它把 updater、opener 这些有副作用的插件初始化一遍。
-        // 二次启动时把已有窗口从最小化还原并拉到前台，用户双击图标才有反馈。
+        // 二次启动时把已有窗口拉到前台：最小化或收进托盘（隐藏）两种状态都要能恢复，
+        // 否则用户双击图标时窗口仍不可见，只会误以为程序没响应。
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             // get_webview_window 来自 Manager trait，这里用全限定调用避免为一行引入 use。
             if let Some(window) = tauri::Manager::get_webview_window(app, "main") {
+                let _ = window.show();
                 let _ = window.unminimize();
                 let _ = window.set_focus();
             }
@@ -70,6 +74,13 @@ pub fn run() {
             }
             // 壁纸存到数据目录后靠 asset 协议加载，scope 不跨进程保留，启动时重新授权。
             commands::data::authorize_wallpaper(app.handle());
+            // 热键黑名单服务：拉起常驻线程持有占位注册（前端随后同步已保存的黑名单）。
+            commands::init_hotkey_blocker();
+            // 系统托盘内存监控：图标常驻显示占用率，左键清理/双击显示窗口。
+            // 托盘失败不应阻断主程序，故只记录日志。
+            if let Err(error) = tray_monitor::setup_tray(app.handle()) {
+                log::warn!("系统托盘初始化失败: {error}");
+            }
             // 窗口按隐藏状态创建、由前端恢复尺寸后再显示。前端如果因为脚本报错或权限缺失
             // 没走到 show 那一步，用户看到的就是"点了图标什么都没发生"。这里兜底：
             // 2 秒后窗口仍不可见就强制显示 —— 宁可露出白屏（还能开调试），也别静默不启动。
@@ -104,8 +115,10 @@ pub fn run() {
             delete_ai_tool_caches,
             list_ai_cache_files,
             get_categories,
+            scan_empty_folders,
             // 删除相关
             delete_files,
+            delete_empty_folders,
             // 工具函数
             format_size,
             open_disk_cleanup,
@@ -162,6 +175,8 @@ pub fn run() {
             // 右键菜单清理
             scan_context_menu,
             delete_context_menu_entries,
+            disable_context_menu_entries,
+            enable_context_menu_entries,
             open_context_menu_backup_dir,
             // 系统快捷工具
             open_startup_manager,
@@ -217,6 +232,51 @@ pub fn run() {
             load_ai_session_range,
             clear_ai_module_session,
             clear_ai_session,
+            // 内存管理
+            get_memory_snapshot,
+            clean_memory,
+            list_processes,
+            terminate_processes,
+            // 真实应用图标提取
+            get_app_icon,
+            get_app_icons,
+            clear_app_icon_cache,
+            // 弹窗拦截
+            list_popup_windows,
+            list_popup_rules,
+            save_popup_rules,
+            start_popup_blocker,
+            stop_popup_blocker,
+            get_popup_blocker_status,
+            list_popup_hits,
+            get_popup_rule_hit_counts,
+            suggest_popup_rules,
+            close_popup_window,
+            // 热键检测
+            probe_hotkey,
+            scan_common_hotkeys,
+            // 热键黑名单（删除热键后阻止重新注册）
+            sync_hotkey_blacklist,
+            clear_hotkey_blacklist,
+            // 右键菜单自定义
+            list_custom_menus,
+            add_custom_menu,
+            remove_custom_menu,
+            // 软件卸载
+            scan_installed_software,
+            take_install_snapshot,
+            diff_install_snapshot,
+            run_uninstaller,
+            scan_residual,
+            scan_force_uninstall_targets,
+            force_uninstall,
+            quarantine_paths,
+            list_quarantine,
+            restore_quarantine_batch,
+            empty_quarantine_batch,
+            // 系统托盘内存监控
+            sync_tray_locale,
+            hide_tray_popup,
         ])
         .run(context)
         .expect("启动应用程序时发生错误");

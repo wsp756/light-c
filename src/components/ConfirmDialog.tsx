@@ -2,7 +2,7 @@
 // 确认对话框组件 - 用于清理前的二次确认
 // ============================================================================
 
-import { memo, useState, useEffect, useRef } from 'react';
+import { memo, useState, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -28,6 +28,8 @@ interface ConfirmDialogProps {
   isDanger?: boolean;
   /** 确认进行中：禁用确认按钮防止双击并发重复提交（如删除任务） */
   isConfirming?: boolean;
+  /** 可选：在描述与警告之后渲染的自定义内容（如勾选框） */
+  children?: ReactNode;
 }
 
 export const ConfirmDialog = memo(function ConfirmDialog({
@@ -41,6 +43,7 @@ export const ConfirmDialog = memo(function ConfirmDialog({
   onCancel,
   isDanger = false,
   isConfirming = false,
+  children,
 }: ConfirmDialogProps) {
   const { t } = useTranslation('common');
   // 仅对未指定的按钮使用全局翻译，业务模块仍可提供更具体的操作文案。
@@ -115,6 +118,7 @@ export const ConfirmDialog = memo(function ConfirmDialog({
               </p>
             </div>
           )}
+          {children}
         </div>
 
         {/* 底部按钮 */}

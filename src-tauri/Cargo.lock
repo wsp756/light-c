@@ -16,6 +16,7 @@ dependencies = [
  "minisign-verify",
  "num_cpus",
  "once_cell",
+ "png",
  "quick-xml",
  "rayon",
  "regex",

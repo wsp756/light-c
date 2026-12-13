@@ -1,7 +1,9 @@
 import React from "react";
-import { hydrateRoot } from "react-dom/client";
+import { createRoot, hydrateRoot } from "react-dom/client";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import "./i18n";
 import App from "./App";
+import TrayPopupApp from "./components/TrayPopupApp";
 import { ThemeProvider, WallpaperProvider } from "./contexts";
 import "./App.css";
 
@@ -37,13 +39,38 @@ if (import.meta.env.PROD) {
   );
 }
 
-// 静态启动屏已先于 React 绘制，使用 hydration 接管原节点，避免动画重新挂载播放。
-hydrateRoot(document.getElementById("root") as HTMLElement,
-  <React.StrictMode>
-    <ThemeProvider>
-      <WallpaperProvider>
-        <App />
-      </WallpaperProvider>
-    </ThemeProvider>
-  </React.StrictMode>
-);
+// 悬浮加速面板是独立窗口（tray-popup），与主窗口共用同一份入口资源，
+// 按窗口 label 分发：它不需要启动屏、壁纸和主界面，只渲染紧凑面板。
+// 用 createRoot 而非 hydrateRoot —— 该窗口没有注入启动屏 DOM，hydration 会不匹配。
+const rootElement = document.getElementById("root") as HTMLElement;
+const isTrayPopup = (() => {
+  try {
+    return getCurrentWindow().label === "tray-popup";
+  } catch {
+    return false;
+  }
+})();
+
+if (isTrayPopup) {
+  // 让透明无边框窗口的 body 透出圆角，避免默认深色矩形底盖住圆角。
+  document.documentElement.style.background = "transparent";
+  document.body.style.background = "transparent";
+  createRoot(rootElement).render(
+    <React.StrictMode>
+      <ThemeProvider>
+        <TrayPopupApp />
+      </ThemeProvider>
+    </React.StrictMode>
+  );
+} else {
+  // 静态启动屏已先于 React 绘制，使用 hydration 接管原节点，避免动画重新挂载播放。
+  hydrateRoot(rootElement,
+    <React.StrictMode>
+      <ThemeProvider>
+        <WallpaperProvider>
+          <App />
+        </WallpaperProvider>
+      </ThemeProvider>
+    </React.StrictMode>
+  );
+}

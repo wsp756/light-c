@@ -101,7 +101,8 @@
   "sections": {
     "general": "常規設定",
     "dataManagement": "資料管理",
-    "systemTools": "系統快捷工具"
+    "systemTools": "系統快捷工具",
+    "window": "視窗與背景執行"
   },
   "theme": {
     "label": "主題模式",
@@ -483,5 +484,17 @@
     ],
     "disclaimerTitle": "免責宣告",
     "disclaimer": "本軟體提供掃描和刪除功能，所有刪除操作均由使用者主動確認。開發者不對因使用本軟體造成的資料丟失、系統故障或其他損失承擔責任。"
+  },
+  "windowClose": {
+    "label": "關閉主視窗時",
+    "desc": "只影響主視窗的關閉操作，最小化按鈕仍遵循系統行為。",
+    "ask": "每次詢問",
+    "minimize": "最小化到系統托盤",
+    "exit": "結束應用程式"
+  },
+  "closeAsk": {
+    "title": "關閉主視窗",
+    "desc": "你希望現在如何處理？"
   }
+
 }

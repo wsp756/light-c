@@ -37,5 +37,15 @@
   "footerWebsite": "Website",
   "footerChangelog": "Changelog",
   "footerMoreTools": "More tools",
-  "footerSupport": "Support LightC"
+  "footerSupport": "Support LightC",
+  "memory": "Memory",
+  "memoryDesc": "Monitor memory usage in real time and clear system caches",
+  "popupBlocker": "Popup Blocker",
+  "popupBlockerDesc": "Block and close popups by title or window class",
+  "hotkey": "Hotkey Detective",
+  "hotkeyDesc": "Check whether a global hotkey combination is in use",
+  "customContextMenu": "Custom Context Menu",
+  "customContextMenuDesc": "Add or remove your own right-click menu entries",
+  "uninstaller": "Uninstaller",
+  "uninstallerDesc": "Scan installed apps, uninstall cleanly and handle leftovers"
 }

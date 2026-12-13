@@ -15,3 +15,7 @@ export { DiskGrowthModule } from './DiskGrowthModule';
 export { AiModelsModule } from './AiModelsModule';
 export { AiToolCleanupModule } from './AiToolCleanupModule';
 export { ShellIconModule } from './ShellIconModule';
+export { MemoryModule } from './MemoryModule';
+export { PopupBlockerModule } from './PopupBlockerModule';
+export { HotkeyModule } from './HotkeyModule';
+export { UninstallerModule } from './UninstallerModule';

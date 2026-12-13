@@ -3,7 +3,7 @@
 // ============================================================================
 
 use crate::scanner::{
-    big_files, deep_junk, CategoryScanResult, JunkCategory, ScanEngine, ScanResult,
+    big_files, deep_junk, empty_folders, CategoryScanResult, JunkCategory, ScanEngine, ScanResult,
 };
 use log::info;
 use serde::{Deserialize, Serialize};
@@ -112,6 +112,17 @@ pub async fn scan_category(category_name: String) -> Result<CategoryScanResult, 
     .await
     .map_err(|e| format!("扫描任务异常: {}", e))??;
 
+    Ok(result)
+}
+
+/// 扫描用户常用目录与临时目录下的空文件夹。
+#[tauri::command]
+pub async fn scan_empty_folders() -> Result<empty_folders::EmptyFolderScanResult, String> {
+    info!("开始扫描空文件夹");
+    let result = tokio::task::spawn_blocking(empty_folders::scan_empty_folders)
+        .await
+        .map_err(|e| format!("空文件夹扫描任务异常: {}", e))?;
+    info!("空文件夹扫描完成: {} 个", result.folders.len());
     Ok(result)
 }
 

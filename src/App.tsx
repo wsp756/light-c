@@ -22,6 +22,7 @@ import {
 import { DashboardProvider, useDashboardActions, FontSizeProvider, SettingsProvider, useSettings } from './contexts';
 import { APP_MODULES } from './config/modules';
 import { useWindowStatePersistence } from './utils/windowState';
+import { useTrayBridge } from './hooks/useTrayBridge';
 import './App.css';
 
 function PageTransitionAccent({ active }: { active: boolean }) {
@@ -52,6 +53,8 @@ function PageTransitionAccent({ active }: { active: boolean }) {
 function DashboardContent() {
   const { triggerOneClickScan } = useDashboardActions();
   const { settings } = useSettings();
+  // 托盘语言同步与清理结果提示；必须在 ToastProvider 内使用。
+  useTrayBridge();
 
   // 设置弹窗状态
   const [showSettings, setShowSettings] = useState(false);

@@ -2,6 +2,7 @@
   "splashSlogan": "LightC，讓磁碟最佳化更簡單",
   "windowSettings": "設定",
   "windowMinimize": "最小化",
+  "windowMinimizeTrayHint": "最小化到托盤（點擊托盤圖示查看記憶體佔用並清理）",
   "windowMaximize": "最大化",
   "windowRestore": "還原",
   "welcomeTitle": "歡迎使用 LightC",

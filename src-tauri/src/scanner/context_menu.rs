@@ -354,6 +354,9 @@ pub struct ContextMenuEntry {
     pub is_system_protected: bool,
     /// 风险等级（"safe" | "caution" | "danger"）
     pub risk_level: String,
+    /// 是否已停用（本工具的"停用"是可逆的：导出 .reg 后删除键，可随时恢复）。
+    #[serde(default)]
+    pub disabled: bool,
 }
 
 /// 右键菜单条目删除请求
@@ -465,11 +468,14 @@ impl ContextMenuScanner {
             scan_duration_ms
         );
 
-        Ok(ContextMenuScanResult {
+        let mut result = ContextMenuScanResult {
             entries,
             invalid_count,
             scan_duration_ms,
-        })
+        };
+        // 并入已停用条目，界面才能把"关闭的菜单"也列出来供一键启用。
+        merge_disabled_entries(&mut result);
+        Ok(result)
     }
 
     /// 扫描指定注册表 Hive 下的所有右键菜单路径
@@ -658,6 +664,7 @@ impl ContextMenuScanner {
             needs_admin,
             is_system_protected,
             risk_level,
+            disabled: false,
         })
     }
 
@@ -955,6 +962,254 @@ fn export_reg_backup(reg_root: &str, subpath: &str) {
             log::warn!("执行 reg.exe export 失败: {}", e);
         }
     }
+}
+
+// ============================================================================
+// 右键菜单"停用 / 启用"（可逆，替代直接删除）
+//
+// 用户反馈：直接删除后想恢复很麻烦。这里提供可逆方案：
+//   停用 = 导出该键的 .reg 到专用目录 + 删除注册表键 + 写入 manifest 记录；
+//   启用 = 从 .reg 导入恢复 + 从 manifest 移除记录。
+// 扫描时把 manifest 里的已停用条目一并返回（disabled=true），
+// 界面就能像"开关"一样展示"已关闭的菜单"，随时开回来。
+//
+// 安全：停用复用 delete_single_entry 的全部护栏（路径白名单、COM 处理器校验、
+// 删除前 .reg 备份），不新开"删除任意注册表键"的口子。
+// ============================================================================
+
+/// 一条已停用记录。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DisabledMenuEntry {
+    /// 与 ContextMenuEntry.id 一致（reg_root||reg_subpath）
+    pub id: String,
+    pub reg_root: String,
+    pub reg_subpath: String,
+    pub display_name: String,
+    pub scope: String,
+    /// 停用时的 .reg 备份文件名（位于 disabled_menu_dir 下）
+    pub backup_file: String,
+}
+
+/// 已停用菜单的备份与清单目录。
+fn disabled_menu_dir() -> std::path::PathBuf {
+    crate::data_dir::get_data_dir().join("disabled_context_menus")
+}
+
+fn disabled_manifest_path() -> std::path::PathBuf {
+    disabled_menu_dir().join("manifest.json")
+}
+
+/// 读取已停用清单（文件不存在/损坏时当作空）。
+fn load_disabled_manifest() -> Vec<DisabledMenuEntry> {
+    let Ok(text) = std::fs::read_to_string(disabled_manifest_path()) else {
+        return Vec::new();
+    };
+    serde_json::from_str(&text).unwrap_or_default()
+}
+
+fn save_disabled_manifest(entries: &[DisabledMenuEntry]) -> Result<(), String> {
+    let dir = disabled_menu_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建停用目录失败: {}", e))?;
+    let text = serde_json::to_string_pretty(entries).map_err(|e| format!("序列化清单失败: {}", e))?;
+    std::fs::write(disabled_manifest_path(), text).map_err(|e| format!("保存清单失败: {}", e))
+}
+
+/// 把 id 转成安全的文件名（替换路径分隔符等非法字符）。
+fn safe_file_name(id: &str) -> String {
+    id.chars()
+        .map(|c| match c {
+            '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            _ => c,
+        })
+        .collect()
+}
+
+/// 停用结果（与删除结果同构，便于前端复用详情展示）。
+pub type ContextMenuDisableResult = ContextMenuDeleteResult;
+
+/// 停用选中的右键菜单项：导出 .reg → 删除键 → 记录清单。
+/// 复用 delete_single_entry 的护栏与自动 .reg 备份。
+pub fn disable_context_menu_entries(
+    requests: &[ContextMenuDeleteRequest],
+    entries: &[ContextMenuEntry],
+) -> ContextMenuDisableResult {
+    let mut details: Vec<ContextMenuDeleteDetail> = Vec::new();
+    let mut deleted_count = 0usize;
+    let mut failed_count = 0usize;
+    let mut manifest = load_disabled_manifest();
+    let dir = disabled_menu_dir();
+    let _ = std::fs::create_dir_all(&dir);
+
+    for req in requests {
+        // 先单独导出一份 .reg 到停用目录，供"启用"时精确恢复。
+        let backup_file = format!("{}.reg", safe_file_name(&req.id));
+        let backup_path = dir.join(&backup_file);
+        let reg_root = req.reg_root.as_str();
+        let export_ok = std::process::Command::new("reg.exe")
+            .args(["export", &format!("{}\\{}", reg_root, req.reg_subpath)])
+            .arg(&backup_path)
+            .arg("/y")
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+
+        if !export_ok {
+            failed_count += 1;
+            details.push(ContextMenuDeleteDetail {
+                id: req.id.clone(),
+                success: false,
+                error: Some("导出注册表备份失败，已放弃停用".to_string()),
+            });
+            continue;
+        }
+
+        // 复用既有删除逻辑（含全部安全阀 + 再次 .reg 备份）。
+        let result = delete_single_entry(req);
+        if let Err(err) = result {
+            let _ = std::fs::remove_file(&backup_path);
+            failed_count += 1;
+            details.push(ContextMenuDeleteDetail {
+                id: req.id.clone(),
+                success: false,
+                error: Some(err),
+            });
+            continue;
+        }
+
+        // 记录到清单。已存在则先移除，避免重复。
+        manifest.retain(|m| m.id != req.id);
+        let source = entries.iter().find(|e| e.id == req.id);
+        manifest.push(DisabledMenuEntry {
+            id: req.id.clone(),
+            reg_root: reg_root.to_string(),
+            reg_subpath: req.reg_subpath.clone(),
+            display_name: source.map(|e| e.display_name.clone()).unwrap_or_default(),
+            scope: source.map(|e| e.scope.clone()).unwrap_or_default(),
+            backup_file,
+        });
+        deleted_count += 1;
+        details.push(ContextMenuDeleteDetail {
+            id: req.id.clone(),
+            success: true,
+            error: None,
+        });
+    }
+
+    if let Err(err) = save_disabled_manifest(&manifest) {
+        log::warn!("保存停用清单失败: {}", err);
+    }
+    if deleted_count > 0 {
+        if let Err(error) = crate::scanner::shell_icons::restart_explorer() {
+            log::warn!("通知外壳刷新失败: {}", error);
+        }
+    }
+
+    ContextMenuDisableResult { deleted_count, failed_count, details }
+}
+
+/// 启用（恢复）选中的已停右键菜单项：从 .reg 导入 → 从清单移除。
+pub fn enable_context_menu_entries(ids: &[String]) -> ContextMenuDisableResult {
+    let mut details: Vec<ContextMenuDeleteDetail> = Vec::new();
+    let mut deleted_count = 0usize; // 此处表示成功恢复数
+    let mut failed_count = 0usize;
+    let mut manifest = load_disabled_manifest();
+    let dir = disabled_menu_dir();
+
+    for id in ids {
+        let Some(pos) = manifest.iter().position(|m| m.id == *id) else {
+            failed_count += 1;
+            details.push(ContextMenuDeleteDetail {
+                id: id.clone(),
+                success: false,
+                error: Some("清单中没有该记录".to_string()),
+            });
+            continue;
+        };
+        let record = manifest[pos].clone();
+
+        // 启用前再做一次路径校验，防止清单被篡改后导入到任意位置。
+        let lower = record.reg_subpath.to_ascii_lowercase();
+        if !is_deletable_subpath(&lower) || !matches!(record.reg_root.as_str(), "HKCU" | "HKLM") {
+            failed_count += 1;
+            details.push(ContextMenuDeleteDetail {
+                id: id.clone(),
+                success: false,
+                error: Some("记录路径不合法，已拒绝恢复".to_string()),
+            });
+            continue;
+        }
+
+        let backup_path = dir.join(&record.backup_file);
+        let output = std::process::Command::new("reg.exe")
+            .arg("import")
+            .arg(&backup_path)
+            .output();
+        let ok = output.map(|o| o.status.success()).unwrap_or(false);
+        if ok {
+            let _ = std::fs::remove_file(&backup_path);
+            manifest.remove(pos);
+            deleted_count += 1;
+            details.push(ContextMenuDeleteDetail {
+                id: id.clone(),
+                success: true,
+                error: None,
+            });
+        } else {
+            failed_count += 1;
+            details.push(ContextMenuDeleteDetail {
+                id: id.clone(),
+                success: false,
+                error: Some("导入备份失败，可能备份文件丢失或被占用".to_string()),
+            });
+        }
+    }
+
+    if let Err(err) = save_disabled_manifest(&manifest) {
+        log::warn!("保存停用清单失败: {}", err);
+    }
+    if deleted_count > 0 {
+        if let Err(error) = crate::scanner::shell_icons::restart_explorer() {
+            log::warn!("通知外壳刷新失败: {}", error);
+        }
+    }
+
+    ContextMenuDisableResult { deleted_count, failed_count, details }
+}
+
+/// 把已停用的条目并入扫描结果，供界面展示"已关闭的菜单"。
+/// 这些条目只用于展示和恢复，exe_status 用当前磁盘状态重新判定。
+pub fn merge_disabled_entries(result: &mut ContextMenuScanResult) {
+    let manifest = load_disabled_manifest();
+    for record in manifest {
+        // 若同名键又被别的软件重建了，就不再当"已停用"展示，避免重复。
+        if result.entries.iter().any(|e| e.id == record.id) {
+            continue;
+        }
+        let needs_admin = record.reg_root == "HKLM";
+        let registry_path = format!("{}\\{}", record.reg_root, record.reg_subpath);
+        result.entries.push(ContextMenuEntry {
+            id: record.id,
+            display_name: record.display_name,
+            key_name: String::new(),
+            registry_path,
+            reg_root: record.reg_root,
+            reg_subpath: record.reg_subpath,
+            scope: record.scope,
+            icon_path: None,
+            command: None,
+            exe_path: None, // 已停用项不解析命令，仅展示名称与恢复入口
+            exe_status: ExeStatus::Unknown,
+            needs_admin,
+            is_system_protected: false,
+            risk_level: "safe".to_string(),
+            disabled: true,
+        });
+    }
+    // 已停用项排到列表末尾，不干扰用户日常清理。
+    result.entries.sort_by(|a, b| {
+        a.disabled.cmp(&b.disabled)
+            .then_with(|| status_rank(a.exe_status).cmp(&status_rank(b.exe_status)))
+    });
 }
 
 // ============================================================================

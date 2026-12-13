@@ -31,7 +31,7 @@ const SIDEBAR_WIDTH_MAX = 360;
  */
 const SIDEBAR_GROUPS: { id: string; ids: AppModuleId[] }[] = [
   { id: 'cleanup', ids: ['junk-clean', 'big-files', 'social-clean', 'ai-tool-cleanup', 'leftovers'] },
-  { id: 'system', ids: ['system-slim', 'driver-cleanup', 'registry', 'context-menu', 'shell-icons'] },
+  { id: 'system', ids: ['system-slim', 'driver-cleanup', 'registry', 'context-menu', 'shell-icons', 'memory', 'popup-blocker', 'hotkey', 'uninstaller'] },
   { id: 'analyze', ids: ['hotspot', 'disk-growth', 'ai-models'] },
 ];
 

@@ -101,7 +101,8 @@
   "sections": {
     "general": "常规设置",
     "dataManagement": "数据管理",
-    "systemTools": "系统快捷工具"
+    "systemTools": "系统快捷工具",
+    "window": "窗口与后台运行"
   },
   "theme": {
     "label": "主题模式",
@@ -483,5 +484,17 @@
     ],
     "disclaimerTitle": "免责声明",
     "disclaimer": "本软件提供扫描和删除功能，所有删除操作均由用户主动确认。开发者不对因使用本软件造成的数据丢失、系统故障或其他损失承担责任。"
+  },
+  "windowClose": {
+    "label": "关闭主窗口时",
+    "desc": "只影响主窗口的关闭操作，最小化按钮仍遵循系统行为。",
+    "ask": "每次询问",
+    "minimize": "最小化到系统托盘",
+    "exit": "退出应用"
+  },
+  "closeAsk": {
+    "title": "关闭主窗口",
+    "desc": "你希望现在如何处理？"
   }
+
 }

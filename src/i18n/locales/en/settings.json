@@ -101,7 +101,8 @@
   "sections": {
     "general": "General Settings",
     "dataManagement": "Data Management",
-    "systemTools": "System Quick Tools"
+    "systemTools": "System Quick Tools",
+    "window": "Window & background"
   },
   "theme": {
     "label": "Theme",
@@ -483,5 +484,17 @@
     ],
     "disclaimerTitle": "Disclaimer",
     "disclaimer": "LightC provides scanning and deletion tools. Every deletion is confirmed by the user. The developer is not responsible for data loss, system failures or other damage caused by use of the software."
+  },
+  "windowClose": {
+    "label": "When closing the main window",
+    "desc": "Only affects closing the main window; the minimize button still follows system behavior.",
+    "ask": "Ask every time",
+    "minimize": "Minimize to system tray",
+    "exit": "Exit application"
+  },
+  "closeAsk": {
+    "title": "Close main window",
+    "desc": "What would you like to do now?"
   }
+
 }

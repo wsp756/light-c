@@ -37,5 +37,15 @@
   "footerWebsite": "官网",
   "footerChangelog": "更新日志",
   "footerMoreTools": "更多工具",
-  "footerSupport": "赞助 LightC"
+  "footerSupport": "赞助 LightC",
+  "memory": "内存管理",
+  "memoryDesc": "实时查看内存占用并清理系统缓存",
+  "popupBlocker": "弹窗拦截",
+  "popupBlockerDesc": "按标题或类名拦截并关闭广告弹窗",
+  "hotkey": "热键检测",
+  "hotkeyDesc": "检测全局快捷键组合是否被占用",
+  "customContextMenu": "右键菜单自定义",
+  "customContextMenuDesc": "添加或移除自己定义的右键菜单项",
+  "uninstaller": "软件卸载",
+  "uninstallerDesc": "扫描已安装软件，干净卸载并处理残留"
 }

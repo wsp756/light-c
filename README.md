@@ -20,6 +20,11 @@ LightC is a Windows desktop utility for safe junk cleanup, disk analysis, and sy
 - **Shell Icons** — Manage third-party This PC shell icons with registry/ACL backup, restore, and anti-respawn protection.
 - **AI Model Storage** — Analyze local model, LoRA, embedding, and related cache storage, then remove selected model data.
 - **Background Wallpaper** — Use any image on your computer as the background, with fill, fit, and original-size modes, and separate clarity for light and dark themes.
+- **Memory Management** — Monitor physical and commit memory in real time and clear selected system caches with one click. A system-tray icon shows current memory usage on the taskbar; click it to clean memory, double-click to restore the window, and use its menu to show the window or exit.
+- **Popup Blocker** — Block and close popups by window title or class name, with a running guard and block log.
+- **Hotkey Detective** — Check whether common global shortcut combinations are already in use.
+- **Custom Context Menu** — Add or remove your own right-click menu entries for files and folders, managing only entries created by LightC.
+- **Uninstaller** — Scan installed software and run each app's official uninstaller; detected leftovers are moved to a quarantine where you can restore them or delete them permanently, and you can compare folder snapshots to trace what an installer changed.
 - **Localization** — Switch between Simplified Chinese, Traditional Chinese, English, and Japanese; module pages, scan stages, settings, and stable backend labels follow the selected language.
 ## Screenshots
 

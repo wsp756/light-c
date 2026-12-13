@@ -163,6 +163,25 @@ pub async fn delete_deep_junk_files(
     Ok(result)
 }
 
+/// 删除空文件夹：后端重新确认每项仍为空且在允许范围内，用 remove_dir 安全删除。
+#[tauri::command]
+pub async fn delete_empty_folders(
+    paths: Vec<String>,
+) -> Result<crate::scanner::empty_folders::EmptyFolderDeleteResult, String> {
+    info!("开始删除 {} 个空文件夹", paths.len());
+    let result = tokio::task::spawn_blocking(move || {
+        crate::scanner::empty_folders::delete_empty_folders(paths)
+    })
+    .await
+    .map_err(|error| format!("空文件夹删除任务失败: {}", error))?;
+    info!(
+        "空文件夹删除完成: 成功 {}, 失败 {}",
+        result.deleted.len(),
+        result.failed.len()
+    );
+    Ok(result)
+}
+
 /// 获取文件的物理大小（按簇对齐）
 #[tauri::command]
 pub async fn get_physical_size(logical_size: u64) -> Result<u64, String> {

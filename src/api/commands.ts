@@ -16,6 +16,31 @@ import type {
   LargeFileEntry,
 } from '../types';
 
+/** 空文件夹扫描条目 */
+export interface EmptyFolderEntry {
+  path: string;
+  name: string;
+}
+
+/** 空文件夹扫描结果 */
+export interface EmptyFolderScanResult {
+  folders: EmptyFolderEntry[];
+  roots: string[];
+  scan_duration_ms: number;
+}
+
+/** 空文件夹删除失败条目 */
+export interface EmptyFolderDeleteError {
+  path: string;
+  reason: string;
+}
+
+/** 空文件夹删除结果 */
+export interface EmptyFolderDeleteResult {
+  deleted: string[];
+  failed: EmptyFolderDeleteError[];
+}
+
 export type DistributionChannel = 'installer' | 'portable';
 export type VerifyIntegrityStatus =
   | 'verified'
@@ -175,6 +200,16 @@ export async function scanDeepJunkFiles(maxDepth: number): Promise<DeepJunkScanR
 /** 取消深度垃圾扫描。 */
 export async function cancelDeepJunkScan(): Promise<void> {
   return invoke<void>('cancel_deep_junk_scan');
+}
+
+/** 扫描用户目录与临时目录下的空文件夹。 */
+export async function scanEmptyFolders(): Promise<EmptyFolderScanResult> {
+  return invoke<EmptyFolderScanResult>('scan_empty_folders');
+}
+
+/** 删除空文件夹（后端会重新校验仍为空且在允许范围内）。 */
+export async function deleteEmptyFolders(paths: string[]): Promise<EmptyFolderDeleteResult> {
+  return invoke<EmptyFolderDeleteResult>('delete_empty_folders', { paths });
 }
 
 /** 按需读取深度扫描分类的下一页文件。 */
@@ -1281,6 +1316,7 @@ export interface ContextMenuEntry {
   is_system_protected: boolean;
   /** 椋庨櫓绛夌骇锛?safe" | "caution" | "danger"锛?*/
   risk_level: string;
+  disabled?: boolean;
 }
 
 /** 鍙抽敭鑿滃崟鎵弿缁撴灉 */
@@ -1339,6 +1375,20 @@ export async function deleteContextMenuEntries(
   entries: ContextMenuDeleteRequest[]
 ): Promise<ContextMenuDeleteResult> {
   return invoke<ContextMenuDeleteResult>('delete_context_menu_entries', { entries });
+}
+
+
+/** 停用选中的右键菜单项（可逆：导出 .reg 后删除键）。 */
+export async function disableContextMenuEntries(
+  entries: ContextMenuDeleteRequest[],
+  allEntries: ContextMenuEntry[],
+): Promise<ContextMenuDeleteResult> {
+  return invoke<ContextMenuDeleteResult>('disable_context_menu_entries', { entries, allEntries });
+}
+
+/** 启用（恢复）选中的已停右键菜单项。 */
+export async function enableContextMenuEntries(ids: string[]): Promise<ContextMenuDeleteResult> {
+  return invoke<ContextMenuDeleteResult>('enable_context_menu_entries', { ids });
 }
 
 /** 打开右键菜单条目的 .reg 备份目录（误删后手动恢复用） */
@@ -1885,4 +1935,408 @@ export async function clearWallpaper(): Promise<void> {
 /** 读取当前壁纸的绝对路径；没有安装时返回空字符串。 */
 export async function getWallpaperPath(): Promise<string> {
   return invoke<string>('get_wallpaper_path');
+}
+
+// ============================================================================
+// 内存管理 API
+// ============================================================================
+
+/** 内存快照，字段与后端 MemorySnapshot 一一对应。 */
+export interface MemorySnapshot {
+  totalPhysical: number;
+  availablePhysical: number;
+  physicalLoadPercent: number;
+  totalCommit: number;
+  availableCommit: number;
+  commitLoadPercent: number;
+}
+
+/** 内存清理选项。 */
+export interface MemoryCleanOptions {
+  emptyWorkingSets: boolean;
+  flushModifiedList: boolean;
+  purgeStandbyList: boolean;
+  purgeLowPriorityStandby: boolean;
+}
+
+/** 内存清理结果。 */
+export interface MemoryCleanResult {
+  availableBefore: number;
+  availableAfter: number;
+  freedBytes: number;
+  isAdmin: boolean;
+  executed: boolean;
+}
+
+/** 读取内存快照。 */
+export async function getMemorySnapshot(): Promise<MemorySnapshot> {
+  return invoke<MemorySnapshot>('get_memory_snapshot');
+}
+
+/** 清理内存缓存。 */
+export async function cleanMemory(options?: MemoryCleanOptions): Promise<MemoryCleanResult> {
+  return invoke<MemoryCleanResult>('clean_memory', { options });
+}
+
+/** 单个进程及其内存占用。 */
+export interface ProcessInfo {
+  pid: number;
+  name: string;
+  workingSet: number;
+  canTerminate: boolean;
+  isSelf: boolean;
+  /** 可执行文件完整路径，用于提取真实图标；取不到时为空串 */
+  exePath: string;
+  /** CPU 占用率（占全部逻辑核心的百分比，0~100） */
+  cpuPercent: number;
+}
+
+/** 从文件或 exe 路径提取真实应用图标，返回 data:image/png;base64...；失败返回 null。 */
+export function getAppIcon(path: string, size?: number): Promise<string | null> {
+  return invoke<string | null>('get_app_icon', { path, size: size ?? 32 });
+}
+
+/** 批量提取真实应用图标，返回 路径 -> data URL 映射（只含成功项）。 */
+export function getAppIcons(paths: string[], size?: number): Promise<Record<string, string>> {
+  return invoke<Record<string, string>>('get_app_icons', { paths, size: size ?? 32 });
+}
+
+/** 结束进程的分组结果。 */
+export interface TerminateResult {
+  succeeded: number[];
+  failed: number[];
+  skipped: number[];
+}
+
+/** 列出进程及其内存占用（按占用降序）。 */
+export function listProcesses(): Promise<ProcessInfo[]> {
+  return invoke<ProcessInfo[]>('list_processes');
+}
+
+/** 结束选中的进程以释放内存。 */
+export function terminateProcesses(pids: number[]): Promise<TerminateResult> {
+  return invoke<TerminateResult>('terminate_processes', { pids });
+}
+
+// ============================================================================
+// 弹窗拦截 API
+// ============================================================================
+
+export type PopupMatchMode = 'contains' | 'exact' | 'prefix';
+
+export interface PopupRule {
+  id: string;
+  name: string;
+  byTitle: boolean;
+  pattern: string;
+  matchMode: PopupMatchMode;
+  enabled: boolean;
+  /** manual=手动添加；auto=智能扫描基于已安装软件生成 */
+  source?: 'manual' | 'auto';
+  /** auto 规则需标题同时含推广特征词才命中，避免误关正常主窗口 */
+  requirePromo?: boolean;
+}
+
+export interface PopupRuleHitCount {
+  ruleName: string;
+  count: number;
+}
+
+export interface PopupHit {
+  time: number;
+  title: string;
+  className: string;
+  ruleName: string;
+  closed: boolean;
+}
+
+export interface PopupBlockerStatus {
+  running: boolean;
+  ruleCount: number;
+  hitCount: number;
+  intervalMs: number;
+}
+
+export interface PopupWindow {
+  title: string;
+  className: string;
+}
+
+export function listPopupWindows(): Promise<PopupWindow[]> {
+  return invoke<PopupWindow[]>('list_popup_windows');
+}
+
+export function listPopupRules(): Promise<PopupRule[]> {
+  return invoke<PopupRule[]>('list_popup_rules');
+}
+
+export function savePopupRules(rules: PopupRule[]): Promise<void> {
+  return invoke<void>('save_popup_rules', { rules });
+}
+
+export function startPopupBlocker(intervalMs?: number): Promise<PopupBlockerStatus> {
+  return invoke<PopupBlockerStatus>('start_popup_blocker', { intervalMs });
+}
+
+export function stopPopupBlocker(): Promise<PopupBlockerStatus> {
+  return invoke<PopupBlockerStatus>('stop_popup_blocker');
+}
+
+export function getPopupBlockerStatus(): Promise<PopupBlockerStatus> {
+  return invoke<PopupBlockerStatus>('get_popup_blocker_status');
+}
+
+export function listPopupHits(): Promise<PopupHit[]> {
+  return invoke<PopupHit[]>('list_popup_hits');
+}
+
+/** 按规则名聚合命中次数。 */
+export function getPopupRuleHitCounts(): Promise<PopupRuleHitCount[]> {
+  return invoke<PopupRuleHitCount[]>('get_popup_rule_hit_counts');
+}
+
+/** 智能扫描：基于本机已安装软件生成候选拦截规则（不落盘）。 */
+export function suggestPopupRules(): Promise<PopupRule[]> {
+  return invoke<PopupRule[]>('suggest_popup_rules');
+}
+
+export function closePopupWindow(title: string): Promise<boolean> {
+  return invoke<boolean>('close_popup_window', { title });
+}
+
+// ============================================================================
+// 热键检测 API
+// ============================================================================
+
+export interface HotkeyProbeResult {
+  modifiers: number;
+  virtualKey: number;
+  occupied: boolean;
+  message: string;
+}
+
+export const HOTKEY_MODIFIER = {
+  alt: 0x0001,
+  control: 0x0002,
+  shift: 0x0004,
+  win: 0x0008,
+} as const;
+
+export function probeHotkey(modifiers: number, virtualKey: number): Promise<HotkeyProbeResult> {
+  return invoke<HotkeyProbeResult>('probe_hotkey', { modifiers, virtualKey });
+}
+
+export function scanCommonHotkeys(): Promise<HotkeyProbeResult[]> {
+  return invoke<HotkeyProbeResult[]>('scan_common_hotkeys');
+}
+
+/** 热键黑名单占位结果。 */
+export interface HotkeyBlockResult {
+  modifiers: number;
+  virtualKey: number;
+  blocked: boolean;
+  message: string;
+}
+
+/**
+ * 同步热键黑名单：LightC 占用这些组合键，阻止其他软件重新注册（仅运行期间生效）。
+ * 每项为 [modifiers, virtualKey]。
+ */
+export function syncHotkeyBlacklist(combos: Array<[number, number]>): Promise<HotkeyBlockResult[]> {
+  return invoke<HotkeyBlockResult[]>('sync_hotkey_blacklist', { combos });
+}
+
+/** 清空热键黑名单。 */
+export function clearHotkeyBlacklist(): Promise<void> {
+  return invoke<void>('clear_hotkey_blacklist');
+}
+
+// ============================================================================
+// 右键菜单自定义 API
+// ============================================================================
+
+export type MenuScope = 'file' | 'directory' | 'background';
+
+export interface CustomMenuEntry {
+  scope: MenuScope;
+  keyName: string;
+  displayName: string;
+  icon: string;
+  command: string;
+  registered: boolean;
+}
+
+export interface AddCustomMenuInput {
+  scope: MenuScope;
+  keyName: string;
+  displayName: string;
+  icon: string;
+  command: string;
+}
+
+export function listCustomMenus(): Promise<CustomMenuEntry[]> {
+  return invoke<CustomMenuEntry[]>('list_custom_menus');
+}
+
+export function addCustomMenu(input: AddCustomMenuInput): Promise<CustomMenuEntry> {
+  return invoke<CustomMenuEntry>('add_custom_menu', { input });
+}
+
+export function removeCustomMenu(scope: MenuScope, keyName: string): Promise<void> {
+  return invoke<void>('remove_custom_menu', { scope, keyName });
+}
+
+// ============================================================================
+// 软件卸载
+// ============================================================================
+
+/** 卸载器类型，决定静默参数如何拼接。 */
+export type UninstallerKind = 'msi' | 'innosetup' | 'nsis' | 'other';
+
+/** 注册表扫描得到的已安装软件条目。 */
+export interface InstalledApp {
+  registry_key: string;
+  registry_hive: number;
+  is_wow64: boolean;
+  name: string;
+  publisher: string;
+  version: string;
+  install_location: string;
+  uninstall_string: string;
+  quiet_uninstall_string: string;
+  kind: UninstallerKind;
+  estimated_size: number;
+  is_system_component: boolean;
+  install_date: string;
+  install_source: string;
+  /** 图标文件路径（注册表 DisplayIcon，可能为空） */
+  display_icon: string;
+  /** 软件简介（注册表 Comments，可能为空） */
+  comments: string;
+}
+
+export interface InstalledAppsResult {
+  apps: InstalledApp[];
+  scanned_count: number;
+}
+
+export interface UninstallResult {
+  started: boolean;
+  exit_code: number | null;
+  command: string;
+  message: string;
+}
+
+/** 强力卸载扫描到的单个清理目标。 */
+export interface ForceUninstallTarget {
+  path: string;
+  kind: 'registry' | 'directory' | 'file';
+  reason: string;
+  size: number;
+}
+
+/** 强力卸载扫描结果（删除前的预览清单）。 */
+export interface ForceUninstallScan {
+  appName: string;
+  targets: ForceUninstallTarget[];
+  registryCount: number;
+  fileCount: number;
+  totalSize: number;
+  warning: string;
+}
+
+/** 强力卸载执行结果。 */
+export interface ForceUninstallResult {
+  officialStarted: boolean;
+  officialMessage: string;
+  deletedPaths: string[];
+  deletedRegistry: string[];
+  failedPaths: string[];
+  failedRegistry: string[];
+  message: string;
+}
+
+/** 扫描官方卸载器之外的残留：注册表项、用户目录、临时文件。 */
+export function scanForceUninstallTargets(app: InstalledApp): Promise<ForceUninstallScan> {
+  return invoke<ForceUninstallScan>('scan_force_uninstall_targets', { app });
+}
+
+/** 先调用官方卸载器，再永久删除勾选的残留（不进隔离区、不可恢复）。 */
+export function forceUninstall(
+  app: InstalledApp,
+  paths: string[],
+  registryPaths: string[],
+): Promise<ForceUninstallResult> {
+  return invoke<ForceUninstallResult>('force_uninstall', { app, paths, registryPaths });
+}
+
+export interface QuarantineEntry {
+  batch_id: string;
+  app_name: string;
+  original_path: string;
+  quarantine_path: string;
+  entry_type: string;
+}
+
+export interface InstallSnapshot {
+  app_name: string;
+  created_at: number;
+  paths: string[];
+  root: string;
+}
+
+export interface TraceDiffResult {
+  added_paths: string[];
+  removed_paths: string[];
+  message: string;
+}
+
+export function scanInstalledSoftware(includeSystem?: boolean): Promise<InstalledAppsResult> {
+  return invoke<InstalledAppsResult>('scan_installed_software', { includeSystem });
+}
+
+export function takeInstallSnapshot(appName: string, rootPath: string): Promise<InstallSnapshot> {
+  return invoke<InstallSnapshot>('take_install_snapshot', { appName, rootPath });
+}
+
+export function diffInstallSnapshot(snapshot: InstallSnapshot): Promise<TraceDiffResult> {
+  return invoke<TraceDiffResult>('diff_install_snapshot', { snapshot });
+}
+
+export function runUninstaller(app: InstalledApp, silent?: boolean): Promise<UninstallResult> {
+  return invoke<UninstallResult>('run_uninstaller', { app, silent });
+}
+
+/** 卸载后残留扫描，复用既有残留扫描器。 */
+export function scanResidual(appName: string): Promise<LeftoverScanResult> {
+  return invoke<LeftoverScanResult>('scan_residual', { appName });
+}
+
+export function quarantinePaths(appName: string, paths: string[]): Promise<QuarantineEntry[]> {
+  return invoke<QuarantineEntry[]>('quarantine_paths', { appName, paths });
+}
+
+export function listQuarantine(): Promise<QuarantineEntry[]> {
+  return invoke<QuarantineEntry[]>('list_quarantine');
+}
+
+export function restoreQuarantineBatch(batchId: string): Promise<number> {
+  return invoke<number>('restore_quarantine_batch', { batchId });
+}
+
+export function emptyQuarantineBatch(batchId: string): Promise<void> {
+  return invoke<void>('empty_quarantine_batch', { batchId });
+}
+
+/**
+ * 同步界面语言到系统托盘，让托盘菜单与提示跟随用户选择的语言。
+ * 返回的 Promise 用于让调用方在失败时静默降级，不影响界面语言本身。
+ */
+export function syncTrayLocale(locale: string): Promise<void> {
+  return invoke<void>('sync_tray_locale', { locale });
+}
+
+/** 隐藏托盘悬浮加速面板（面板内收起按钮调用）。 */
+export function hideTrayPopup(): Promise<void> {
+  return invoke<void>('hide_tray_popup');
 }

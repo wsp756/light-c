@@ -100,5 +100,24 @@
   "emptyTitle": "No junk files found",
   "emptyDesc": "Common temp files, cache and logs are all clean.",
   "idleTitle": "Not scanned yet",
-  "idleDesc": "Click scan to find system cache, temp files and logs that can be cleaned."
+  "idleDesc": "Click scan to find system cache, temp files and logs that can be cleaned.",
+  "emptyFolders": {
+    "title": "Empty folders",
+    "desc": "Scans common user folders and temp directories for empty folders. Each folder is re-checked before deletion so folders that gained files are skipped.",
+    "scanBtn": "Scan empty folders",
+    "scanning": "Scanning...",
+    "scanFailed": "Empty folder scan failed",
+    "found": "{{count}} empty folders found",
+    "selectAll": "Select all",
+    "selected": "{{count}} selected",
+    "cleanBtn": "Clean selected ({{count}})",
+    "deleting": "Cleaning...",
+    "cleanDone": "Empty folders cleaned",
+    "cleanDoneDesc": "Deleted {{deleted}}, skipped {{failed}}.",
+    "deleteFailed": "Empty folder cleanup failed",
+    "failed": "{{count}} skipped",
+    "noneTitle": "No empty folders",
+    "noneDesc": "No empty folders were found in the scanned locations.",
+    "idleDesc": "Scan common user folders and temp directories to find empty folders."
+  }
 }

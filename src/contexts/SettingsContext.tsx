@@ -6,10 +6,20 @@ import { createContext, useContext, useState, useCallback, useEffect, type React
 import { APP_MODULE_META, DEFAULT_ACTIVE_MODULE_ID, type AppModuleId } from '../config/moduleMeta';
 import i18n, { type Language } from '../i18n';
 
+/** 点击主窗口「关闭」时的行为。 */
+export type CloseWindowAction = 'ask' | 'minimize' | 'exit';
+
 /** 应用设置 */
 interface AppSettings {
   /** 界面语言，手动选择并与其他应用设置一起持久化。 */
   language: Language;
+  /**
+   * 点击主窗口「关闭」按钮时的行为：
+   * - ask：每次询问（最小化到托盘 / 退出）
+   * - minimize：直接最小化到托盘
+   * - exit：直接退出应用
+   */
+  closeWindowAction: CloseWindowAction;
   /** 当前激活的功能模块，保存在全局设置里用于切换后保持位置。 */
   activeModuleId: AppModuleId;
   /** 大目录分析深度 (2-4，默认 3) */
@@ -53,6 +63,7 @@ const moduleIds = APP_MODULE_META.map(module => module.id);
 /** 默认设置 */
 const defaultSettings: AppSettings = {
   language: 'zh',
+  closeWindowAction: 'ask', // 默认每次询问，避免误关后找不到窗口
   activeModuleId: DEFAULT_ACTIVE_MODULE_ID,
   hotspotDepth: 3,     // 默认分析深度 3 层
   hotspotSizeThreshold: 50, // 默认 50MB
@@ -72,10 +83,15 @@ function normalizeSettings(settings: AppSettings): AppSettings {
   const activeModuleId = moduleIds.includes(settings.activeModuleId)
     ? settings.activeModuleId
     : DEFAULT_ACTIVE_MODULE_ID;
+  const closeWindowAction: CloseWindowAction =
+    settings.closeWindowAction === 'minimize' || settings.closeWindowAction === 'exit'
+      ? settings.closeWindowAction
+      : 'ask';
 
   return {
     ...settings,
     language,
+    closeWindowAction,
     activeModuleId,
     // 这些设置会直接影响扫描结果数量，读取本地缓存时做边界收敛，避免手动篡改导致 UI 或后端压力异常。
     hotspotDepth: Math.min(4, Math.max(2, Number(settings.hotspotDepth) || defaultSettings.hotspotDepth)),

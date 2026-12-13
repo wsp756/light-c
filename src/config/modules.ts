@@ -4,6 +4,9 @@ import {
   AiToolCleanupModule,
   BigFilesModule,
   ContextMenuModule,
+  HotkeyModule,
+  MemoryModule,
+  PopupBlockerModule,
   DriverCleanupModule,
   DiskGrowthModule,
   HotspotModule,
@@ -13,6 +16,7 @@ import {
   SocialCleanModule,
   SystemSlimModule,
   ShellIconModule,
+  UninstallerModule,
 } from '../components/modules';
 import { APP_MODULE_META, type AppModuleId } from './moduleMeta';
 
@@ -36,6 +40,10 @@ const moduleComponents: Record<AppModuleId, ComponentType<{ isPageActive?: boole
   'disk-growth': DiskGrowthModule,
   'ai-models': AiModelsModule,
   'shell-icons': ShellIconModule,
+  memory: MemoryModule,
+  'popup-blocker': PopupBlockerModule,
+  hotkey: HotkeyModule,
+  uninstaller: UninstallerModule,
 };
 
 export const APP_MODULES: AppModuleConfig[] = APP_MODULE_META.map(moduleMeta => ({

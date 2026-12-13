@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { CheckCircle2, ClipboardList, ChevronRight, FolderOpen, HardDrive, History, Image as ImageIcon, Info, MonitorCog, RefreshCw, Rocket, Search, Trash2, Type } from 'lucide-react';
 import { Select } from '../ui/Select';
 import { Switch } from '../ui/Switch';
-import { useFontSize, CUSTOM_FONT_SIZE_MIN, CUSTOM_FONT_SIZE_MAX, useSettings, useTheme, useWallpaper, type Language, type ThemeMode, type WallpaperFit } from '../../contexts';
+import { useFontSize, CUSTOM_FONT_SIZE_MIN, CUSTOM_FONT_SIZE_MAX, useSettings, useTheme, useWallpaper, type CloseWindowAction, type Language, type ThemeMode, type WallpaperFit } from '../../contexts';
 import { useToast } from '../Toast';
 import { clearSelectedLocalData, getStorageLocationInfo, getStorageWriteDiagnostic, listClearableDataItems, migrateLegacyPortableData, openInFolder, openLogsFolder, openStartupManager, openStorageSettings, pickFolderDialog, setDataDirectory, type ClearableDataItem, type StorageLocationInfo, type StorageWriteDiagnostic } from '../../api/commands';
 import { formatSize } from '../../utils/format';
@@ -481,6 +481,32 @@ export function GeneralSettings({ mode, setMode }: { mode: ThemeMode; setMode: (
               />
               <span className="text-xs text-[var(--text-muted)]">{t('logRetention.unit')}</span>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 窗口与后台运行 */}
+      <div className="space-y-3 pt-2 border-t border-[var(--border-color)]">
+        <h4 className="text-xs font-medium text-[var(--text-muted)] uppercase tracking-wider flex items-center gap-2">
+          <MonitorCog className="w-3.5 h-3.5" />
+          {t('sections.window')}
+        </h4>
+        <div className="glass-block bg-[var(--bg-main)] rounded-2xl p-5">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-[var(--text-primary)]">{t('windowClose.label')}</p>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">{t('windowClose.desc')}</p>
+            </div>
+            <Select<CloseWindowAction>
+              value={settings.closeWindowAction}
+              options={[
+                { value: 'ask', label: t('windowClose.ask') },
+                { value: 'minimize', label: t('windowClose.minimize') },
+                { value: 'exit', label: t('windowClose.exit') },
+              ]}
+              onChange={(closeWindowAction) => updateSettings({ closeWindowAction })}
+              widthClass="w-36"
+            />
           </div>
         </div>
       </div>

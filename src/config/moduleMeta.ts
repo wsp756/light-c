@@ -4,6 +4,7 @@
 // ============================================================================
 
 import {
+  AppWindow,
   Bot,
   BrainCircuit,
   Cpu,
@@ -11,10 +12,12 @@ import {
   FileBox,
   Flame,
   HardDrive,
+  Keyboard,
   Layers,
   MessageCircle,
   MousePointerClick,
   Package,
+  ShieldOff,
   Trash2,
   HardDriveDownload,
 } from 'lucide-react';
@@ -33,7 +36,11 @@ export type AppModuleId =
   | 'hotspot'
   | 'disk-growth'
   | 'ai-models'
-  | 'shell-icons';
+  | 'shell-icons'
+  | 'memory'
+  | 'popup-blocker'
+  | 'hotkey'
+  | 'uninstaller';
 
 export interface AppModuleMeta {
   /** 模块在页面和导航里的稳定 ID，必须和 data-module-id 保持一致。 */
@@ -58,6 +65,11 @@ export const APP_MODULE_META: AppModuleMeta[] = [
   { id: 'shell-icons', label: 'shellIcons', icon: HardDriveDownload },
   // AI 模型空间覆盖模型、LoRA、Embedding 和缓存，用“空间”强调这是占用分析而不是自动清理。
   { id: 'ai-models', label: 'aiModels', icon: BrainCircuit },
+  // 系统工具：内存、弹窗、热键与右键菜单，归入“系统”组。
+  { id: 'memory', label: 'memory', icon: Cpu },
+  { id: 'popup-blocker', label: 'popupBlocker', icon: ShieldOff },
+  { id: 'hotkey', label: 'hotkey', icon: Keyboard },
+  { id: 'uninstaller', label: 'uninstaller', icon: AppWindow },
 ];
 
 export const DEFAULT_ACTIVE_MODULE_ID: AppModuleId = 'junk-clean';

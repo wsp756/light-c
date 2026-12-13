@@ -100,5 +100,24 @@
   "emptyTitle": "没有发现可清理的垃圾文件",
   "emptyDesc": "常见临时文件、缓存和日志都很干净。",
   "idleTitle": "尚未扫描垃圾文件",
-  "idleDesc": "点击开始扫描，查找系统缓存、临时文件和日志等可清理内容。"
+  "idleDesc": "点击开始扫描，查找系统缓存、临时文件和日志等可清理内容。",
+  "emptyFolders": {
+    "title": "空文件夹清理",
+    "desc": "扫描桌面、文档、下载、图片、音乐、视频与临时目录下的空文件夹。删除前会再次确认目录仍为空，不会碰里面已有内容。",
+    "scanBtn": "扫描空文件夹",
+    "scanning": "正在扫描…",
+    "scanFailed": "扫描空文件夹失败",
+    "found": "发现 {{count}} 个空文件夹",
+    "selectAll": "全选",
+    "selected": "已勾选 {{count}} 个",
+    "cleanBtn": "清理选中 ({{count}})",
+    "deleting": "正在清理…",
+    "cleanDone": "空文件夹清理完成",
+    "cleanDoneDesc": "已删除 {{deleted}} 个，跳过 {{failed}} 个。",
+    "deleteFailed": "清理失败",
+    "failed": "{{count}} 项跳过（已不为空或无权删除）",
+    "noneTitle": "没有发现空文件夹",
+    "noneDesc": "扫描范围内没有可清理的空目录。",
+    "idleDesc": "点击「扫描空文件夹」查找可以清理的空目录。"
+  }
 }

@@ -18,6 +18,7 @@ import {
   ChevronRight,
   FolderOpen,
   Terminal,
+  Undo2,
 } from 'lucide-react';
 import { ModuleCard } from '../ModuleCard';
 import { ModuleDeleteProgress } from '../ModuleDeleteProgress';
@@ -26,10 +27,13 @@ import { ModuleScanProgress } from '../ModuleScanProgress';
 import { AdminRequiredHint, useAdminPrivilege } from '../AdminRequiredHint';
 import { ConfirmDialog } from '../ConfirmDialog';
 import { EmptyState } from '../EmptyState';
+import { useToast } from '../Toast';
 import { useModuleDashboard } from '../../contexts/DashboardContext';
 import {
   scanContextMenu,
   deleteContextMenuEntries,
+  disableContextMenuEntries,
+  enableContextMenuEntries,
   openContextMenuBackupDir,
   recordCleanupAction,
   type ContextMenuScanResult,
@@ -38,6 +42,7 @@ import {
   type CleanupLogEntryInput,
 } from '../../api/commands';
 import type { ModuleRenderProps } from './moduleProps';
+import { CustomContextMenuModule } from './CustomContextMenuModule';
 
 // ============================================================================
 // 工具函数
@@ -98,16 +103,19 @@ function EntryRow({ entry, isSelected, onToggle }: EntryRowProps) {
   const isInvalid = isInvalidContextMenuEntry(entry);
   const isUnknown = isUnknownContextMenuEntry(entry);
   const isProtected = entry.is_system_protected;
+  const isDisabled = entry.disabled === true;
 
   return (
     <div
       className={`
         rounded-xl border transition-colors
-        ${isProtected
-          ? 'bg-[var(--color-danger)]/5 border-[var(--color-danger)]/15 cursor-not-allowed'
-          : isSelected
-            ? 'bg-[var(--brand-green-10)] border-[var(--brand-green-20)] cursor-pointer'
-            : 'bg-[var(--bg-main)] border-transparent hover:bg-[var(--bg-hover)] cursor-pointer'
+        ${isDisabled
+          ? 'bg-[var(--color-warning)]/5 border-[var(--color-warning)]/15 cursor-pointer'
+          : isProtected
+            ? 'bg-[var(--color-danger)]/5 border-[var(--color-danger)]/15 cursor-not-allowed'
+            : isSelected
+              ? 'bg-[var(--brand-green-10)] border-[var(--brand-green-20)] cursor-pointer'
+              : 'bg-[var(--bg-main)] border-transparent hover:bg-[var(--bg-hover)] cursor-pointer'
         }
       `}
       onClick={() => !isProtected && onToggle(entry)}
@@ -124,6 +132,13 @@ function EntryRow({ entry, isSelected, onToggle }: EntryRowProps) {
           onClick={(e) => e.stopPropagation()}
           onChange={() => onToggle(entry)}
         />
+
+        {/* 已停用标记：这类条目可勾选后用"启用"按钮恢复 */}
+        {isDisabled && (
+          <span className="px-1.5 py-0.5 rounded text-[0.71rem] font-medium bg-[var(--color-warning)]/10 text-[var(--color-warning)] shrink-0">
+            {moduleT('contextMenu.disabled')}
+          </span>
+        )}
 
         {/* 图标区 */}
         <div
@@ -288,9 +303,12 @@ function EntryRow({ entry, isSelected, onToggle }: EntryRowProps) {
 // ============================================================================
 
 export function ContextMenuModule({ isPageActive = true }: ModuleRenderProps) {
+  /** 右侧菜单清理 / 自定义菜单共用一个导航入口，用子标签切换。 */
+  const [subTab, setSubTab] = useState<'clean' | 'custom'>('clean');
   const { t: navT } = useTranslation('nav');
   const { t } = useTranslation('common');
   const { t: moduleT } = useTranslation('modules');
+  const { showToast } = useToast();
   const {
     moduleState,
     updateModuleState,
@@ -365,17 +383,24 @@ export function ContextMenuModule({ isPageActive = true }: ModuleRenderProps) {
   const [collapsedScopes, setCollapsedScopes] = useState<Set<string>>(new Set());
   /** 筛选：仅显示无效条目（默认关闭 —— 后端刻意返回全部条目，用户也可能想关掉某条不用的菜单） */
   const [showInvalidOnly, setShowInvalidOnly] = useState(false);
+  /** 筛选：隐藏系统保护 / 勾选不了的条目（默认开启，减少干扰） */
+  const [hideProtected, setHideProtected] = useState(true);
 
   // ── 派生数据 ──────────────────────────────────────────────────────────────
 
   /** 当前筛选后显示的条目 */
   const filteredEntries = useMemo(() => {
     if (!scanResult) return [];
-    if (showInvalidOnly) {
-      return scanResult.entries.filter(isInvalidContextMenuEntry);
+    let list = scanResult.entries;
+    // 隐藏系统保护项（勾选不了的），减少干扰
+    if (hideProtected) {
+      list = list.filter(entry => !entry.is_system_protected);
     }
-    return scanResult.entries;
-  }, [scanResult, showInvalidOnly]);
+    if (showInvalidOnly) {
+      list = list.filter(isInvalidContextMenuEntry);
+    }
+    return list;
+  }, [scanResult, showInvalidOnly, hideProtected]);
 
   /** 按 scope 分组 */
   const groupedEntries = useMemo(() => {
@@ -389,6 +414,13 @@ export function ContextMenuModule({ isPageActive = true }: ModuleRenderProps) {
 
   /** 当前选中的数量 */
   const selectedCount = selectedIds.size;
+
+  /** 选中项里已停用 / 正常的数量，决定"启用/停用"按钮可用性 */
+  const selectedDisabledCount = useMemo(() => {
+    if (!scanResult) return 0;
+    return scanResult.entries.filter(e => selectedIds.has(e.id) && e.disabled).length;
+  }, [scanResult, selectedIds]);
+  const selectedActiveCount = selectedCount - selectedDisabledCount;
 
   /**
    * 是否以管理员身份运行。
@@ -426,7 +458,7 @@ export function ContextMenuModule({ isPageActive = true }: ModuleRenderProps) {
       // 三态判定之后这里不用再判 exe_path：能进 missing 的一定提得出路径。
       const defaultSelected = new Set(
         result.entries
-          .filter((e) => isInvalidContextMenuEntry(e) && !e.is_system_protected)
+          .filter((e) => isInvalidContextMenuEntry(e) && !e.is_system_protected && !e.disabled)
           .map((e) => e.id)
       );
       setSelectedIds(defaultSelected);
@@ -506,6 +538,89 @@ export function ContextMenuModule({ isPageActive = true }: ModuleRenderProps) {
       console.error('打开备份目录失败:', error);
     }
   }, []);
+
+  /** 执行停用（可逆）：导出 .reg 后删除键，之后可一键启用恢复 */
+  const handleDisable = useCallback(async () => {
+    if (selectedIds.size === 0 || !scanResult) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+    setDeleteErrors([]);
+    try {
+      const all = scanResult.entries;
+      const targets = all.filter(e => selectedIds.has(e.id));
+      const requests: ContextMenuDeleteRequest[] = targets.map(e => ({
+        id: e.id,
+        reg_root: e.reg_root,
+        reg_subpath: e.reg_subpath,
+      }));
+      const result = await disableContextMenuEntries(requests, all);
+      const successIds = new Set(result.details.filter(d => d.success).map(d => d.id));
+
+      if (result.failed_count > 0) {
+        setDeleteError(t('failedCount', { count: result.failed_count }));
+        setDeleteErrors(result.details.filter(d => !d.success && d.error).map(d => d.error as string));
+      }
+
+      // 停用项仍保留在列表里（标记 disabled=true），只是换成"启用"状态。
+      setScanResult(prev => prev ? {
+        ...prev,
+        entries: prev.entries.map(e => successIds.has(e.id) ? { ...e, disabled: true } : e),
+      } : prev);
+      setSelectedIds(prev => {
+        const next = new Set(prev);
+        successIds.forEach(id => next.delete(id));
+        return next;
+      });
+      showToast({
+        type: successIds.size > 0 ? 'success' : 'warning',
+        title: moduleT('contextMenu.disabledDone', { count: successIds.size }),
+      });
+    } catch (err) {
+      console.error('停用右键菜单失败:', err);
+      setDeleteError(String(err));
+      setDeleteErrors([String(err)]);
+    } finally {
+      setIsDeleting(false);
+      setShowDeleteConfirm(false);
+    }
+  }, [selectedIds, scanResult, showToast, moduleT, t]);
+
+  /** 执行启用（恢复）：从 .reg 导入，条目回到正常状态 */
+  const handleEnable = useCallback(async () => {
+    if (selectedIds.size === 0 || !scanResult) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+    setDeleteErrors([]);
+    try {
+      const ids = Array.from(selectedIds);
+      const result = await enableContextMenuEntries(ids);
+      const successIds = new Set(result.details.filter(d => d.success).map(d => d.id));
+      if (result.failed_count > 0) {
+        setDeleteError(t('failedCount', { count: result.failed_count }));
+        setDeleteErrors(result.details.filter(d => !d.success && d.error).map(d => d.error as string));
+      }
+      // 启用成功后从列表移除"已停用"标记项；重新扫描即可看到真实菜单项。
+      setScanResult(prev => prev ? {
+        ...prev,
+        entries: prev.entries.filter(e => !successIds.has(e.id)),
+      } : prev);
+      setSelectedIds(prev => {
+        const next = new Set(prev);
+        successIds.forEach(id => next.delete(id));
+        return next;
+      });
+      showToast({
+        type: successIds.size > 0 ? 'success' : 'warning',
+        title: moduleT('contextMenu.enabledDone', { count: successIds.size }),
+      });
+    } catch (err) {
+      console.error('启用右键菜单失败:', err);
+      setDeleteError(String(err));
+      setDeleteErrors([String(err)]);
+    } finally {
+      setIsDeleting(false);
+    }
+  }, [selectedIds, showToast, moduleT, t]);
 
   /** 执行删除 */
   const handleDelete = useCallback(async () => {
@@ -607,6 +722,33 @@ export function ContextMenuModule({ isPageActive = true }: ModuleRenderProps) {
 
   return (
     <>
+      {/* 清理与自定义合并到同一个模块，避免侧栏出现两个右键菜单入口 */}
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={() => setSubTab('clean')}
+          className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+            subTab === 'clean'
+              ? 'bg-[var(--brand-green-10)] text-[var(--brand-green)]'
+              : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)]'
+          }`}
+        >
+          {navT('contextMenu')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('custom')}
+          className={`rounded-md px-3 py-1.5 text-sm transition-colors ${
+            subTab === 'custom'
+              ? 'bg-[var(--brand-green-10)] text-[var(--brand-green)]'
+              : 'text-[var(--text-muted)] hover:bg-[var(--bg-hover)]'
+          }`}
+        >
+          {navT('customContextMenu')}
+        </button>
+      </div>
+
+      {subTab === 'clean' ? (
       <ModuleCard
         id="contextMenu"
         title={navT('contextMenu')}
@@ -704,6 +846,20 @@ export function ContextMenuModule({ isPageActive = true }: ModuleRenderProps) {
                 {moduleT('contextMenu.invalidOnly')}
               </button>
 
+              {/* 隐藏系统保护 / 勾选不了的条目（默认开） */}
+              <button
+                onClick={() => setHideProtected((v) => !v)}
+                className={`
+                  text-xs px-2.5 py-1 rounded-lg border transition-colors
+                  ${hideProtected
+                    ? 'bg-[var(--brand-green-10)] text-[var(--brand-green)] border-[var(--brand-green-20)]'
+                    : 'bg-[var(--bg-hover)] text-[var(--text-muted)] border-transparent'
+                  }
+                `}
+              >
+                {moduleT('contextMenu.hideProtected')}
+              </button>
+
               <span className="text-sm text-[var(--text-muted)]">
                 {moduleT('contextMenu.selected', { count: selectedCount })}
               </span>
@@ -719,7 +875,7 @@ export function ContextMenuModule({ isPageActive = true }: ModuleRenderProps) {
               </button>
             </div>
 
-            {/* 操作按钮区：固定在视口底部，下拉列表再长也不用滚回去找删除按钮 */}
+            {/* 操作按钮区：固定在视口底部，下拉列表再长也不用滚回去找按钮 */}
             <ModuleOperationToolbar
               moduleId="context"
               busy={isDeleting}
@@ -738,15 +894,35 @@ export function ContextMenuModule({ isPageActive = true }: ModuleRenderProps) {
               >
                 {allFilteredSelected ? t('deselectAll') : t('selectAll')}
               </button>
+              {/* 停用（可逆，默认）：关掉菜单但可随时启用恢复 */}
+              <button
+                onClick={() => void handleDisable()}
+                disabled={selectedActiveCount === 0 || isDeleting}
+                className="module-operation-toolbar__button module-operation-toolbar__button--primary"
+              >
+                {isDeleting
+                  ? <Loader2 className="w-4 h-4 animate-spin" />
+                  : <Shield className="w-4 h-4" />
+                }
+                {moduleT('contextMenu.disableSelected')}
+              </button>
+              {/* 启用（恢复已停用的菜单项） */}
+              <button
+                onClick={() => void handleEnable()}
+                disabled={selectedDisabledCount === 0 || isDeleting}
+                className="module-operation-toolbar__button module-operation-toolbar__button--muted"
+              >
+                <Undo2 className="w-4 h-4" />
+                {moduleT('contextMenu.enableSelected')}
+              </button>
+              {/* 删除（深度清理，不可恢复，仅作次要入口） */}
               <button
                 onClick={() => setShowDeleteConfirm(true)}
                 disabled={selectedCount === 0 || isDeleting}
                 className="module-operation-toolbar__button module-operation-toolbar__button--danger"
+                title={moduleT('contextMenu.deleteWarningHint')}
               >
-                {isDeleting
-                  ? <Loader2 className="w-4 h-4 animate-spin" />
-                  : <Trash2 className="w-4 h-4" />
-                }
+                <Trash2 className="w-4 h-4" />
                 {moduleT('contextMenu.deleteSelected')}
               </button>
             </ModuleOperationToolbar>
@@ -845,9 +1021,12 @@ export function ContextMenuModule({ isPageActive = true }: ModuleRenderProps) {
           </div>
         )}
       </ModuleCard>
+      ) : (
+        <CustomContextMenuModule isPageActive={isPageActive && subTab === 'custom'} />
+      )}
 
-      {/* 删除确认对话框 */}
-      <ConfirmDialog
+      {/* 删除确认对话框：只在「清理」子页需要 */}
+      {subTab === 'clean' && <ConfirmDialog
         isOpen={showDeleteConfirm}
         onCancel={() => setShowDeleteConfirm(false)}
         onConfirm={handleDelete}
@@ -862,7 +1041,7 @@ export function ContextMenuModule({ isPageActive = true }: ModuleRenderProps) {
         confirmText={t('delete')}
         cancelText={t('cancel')}
         isDanger={true}
-      />
+      />}
     </>
   );
 }
